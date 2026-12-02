@@ -1,0 +1,15 @@
+<resources>
+    <string name="stage_back_home">返回工作台首页</string>
+    <string name="stage_switch_mode">切换工作台和多任务模式</string>
+    <string name="stage_switch_mode_unavailable">模式切换，暂不可用</string>
+    <string name="stage_menu">菜单</string>
+    <string name="stage_menu_description">工作台菜单</string>
+    <string name="stage_menu_current_app">工作台菜单，当前应用：%1$s</string>
+    <string name="stage_menu_tooltip">工作台菜单 · %1$s</string>
+    <string name="stage_workspace_fullscreen">工作台全屏</string>
+    <string name="stage_leave_workspace_fullscreen">退出工作台全屏</string>
+    <string name="stage_leave_fullscreen">退出全屏</string>
+    <string name="app_picker_sort_label">%1$s ▾</string>
+    <string name="stage_parallel_picker_target">调入应用时替换「%1$s」所在格位</string>
+    <string name="stage_parallel_picker_choose_target">选择应用后，再指定要替换的格位</string>
+</resources>
