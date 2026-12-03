@@ -164,7 +164,7 @@ public final class MainActivity extends Activity {
             dialog.dismiss();
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(
-                        "https://github.com/businiaoyo/paperfly-workbench/releases/latest")));
+                        "https://github.com/businiaoyo/paperfly-stage/releases/latest")));
             } catch (android.content.ActivityNotFoundException e) {
                 android.widget.Toast.makeText(this,"请使用浏览器打开项目发布页",android.widget.Toast.LENGTH_LONG).show();
             }
