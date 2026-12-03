@@ -16,8 +16,13 @@ final class RailGesture {
         if (Math.abs(dx) > Math.abs(dy) * 1.3f) axis=HORIZONTAL;
         else if (Math.abs(dy) > Math.abs(dx) * 1.1f) axis=VERTICAL;
     }
-    boolean dismiss(float cardWidth, float minimumDistance) {
-        return axis == HORIZONTAL && Math.abs(dx) >= Math.max(minimumDistance, cardWidth * .32f);
+    boolean dismiss(float cardWidth, float minimumDistance, float windowLeft, float windowRight) {
+        if (axis != HORIZONTAL) return false;
+        float distance = Math.max(minimumDistance, cardWidth * .32f);
+        float available = dx < 0 ? startX - windowLeft : windowRight - startX;
+        // Narrow phone rails may start closer to the edge than the ordinary swipe threshold.
+        float reachableDistance = Math.max(2 * slop, available * .8f);
+        return Math.abs(dx) >= Math.min(distance, reachableDistance);
     }
     boolean towardMain(boolean railRight) { return axis == HORIZONTAL && (railRight ? dx < 0 : dx > 0); }
     float mergeProgress(float railWidth, boolean railRight) {
