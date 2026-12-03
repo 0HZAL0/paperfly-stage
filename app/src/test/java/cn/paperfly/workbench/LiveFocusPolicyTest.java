@@ -11,4 +11,11 @@ public class LiveFocusPolicyTest {
         assertEquals(otherFlags,LiveFocusPolicy.withSharedFocus(otherFlags,ownFocus));
         assertEquals(0,LiveFocusPolicy.withSharedFocus(0,0));
     }
+
+    @Test public void restoresTaskFocusabilityOnRedmiK80UltraWithAndroid17(){
+        assertTrue(LiveFocusPolicy.restoreTaskFocusability("Xiaomi","dali",37));
+        assertFalse(LiveFocusPolicy.restoreTaskFocusability("Xiaomi","dali",36));
+        assertFalse(LiveFocusPolicy.restoreTaskFocusability("Xiaomi","violin",37));
+        assertFalse(LiveFocusPolicy.restoreTaskFocusability("Honor","dali",37));
+    }
 }

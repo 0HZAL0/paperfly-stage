@@ -326,12 +326,14 @@ public final class StageActivity extends Activity {
         packageEvents=new PackageEvents(this,this::packageChanged);StageValidation.attach(this);ParityValidation.attach(this);TabletValidation.attach(this);SplitValidation.attach(this);DockValidation.attach(this);WindowCloseValidation.attach(this);RailMergeValidation.attach(this);
     }
     private void connect(){
-        if(ending)return;service=BridgeState.service();
-        if(service==null){
+        if(ending)return;
+        IWorkbenchService connected=BridgeState.service();
+        if(connected==null||started&&service.asBinder()!=connected.asBinder()){
             notice("服务已断开 · 返回 App 后重新激活");
             if(started){Toast.makeText(this,"连接已断开，应用已交还系统，请重新激活",Toast.LENGTH_LONG).show();leave();}
             return;
         }
+        service=connected;
         if(draft==null)return;
         if(!started&&scene.getWidth()==0){scene.post(this::connect);return;}
         if(!started){started=true;restoring=true;

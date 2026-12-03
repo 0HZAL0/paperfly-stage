@@ -1,5 +1,7 @@
 # 纸飞工作台 · PaperFly Stage
 
+这是 Android 开发分支，包含尚未进入正式版的 Android 11 适配和近期修复。正式版 APK 继续通过 [GitHub Releases](https://github.com/businiaoyo/paperfly-stage/releases) 提供。
+
 在 Android 平板上，看视频时可以把时钟留在侧栏，也可以把两个应用并排拉到眼前。轻点侧卡，它就来到主区；原来的主应用退到侧栏，随时可以切回来。
 
 **[下载 Android 版](https://github.com/businiaoyo/paperfly-stage/releases/latest)** · [首次激活](#首次激活) · [多任务布局](#多任务布局) · [兼容性](#兼容性)

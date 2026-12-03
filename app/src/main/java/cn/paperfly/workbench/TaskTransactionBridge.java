@@ -1,11 +1,9 @@
 package cn.paperfly.workbench;
 
 import android.annotation.SuppressLint;
-import android.content.ComponentName;
 import android.os.Binder;
 
 import java.lang.reflect.InvocationTargetException;
-import java.util.List;
 
 /** Uses system-checked task transactions from the USB-activated shell process. */
 final class TaskTransactionBridge {
@@ -18,36 +16,19 @@ final class TaskTransactionBridge {
         if (uid != 2000 && uid != 0) return "未转换：请先完成无线或 USB 激活。";
         long identity = Binder.clearCallingIdentity();
         try {
-            Class<?> managerClass = Class.forName("android.app.ActivityTaskManager");
-            Object manager = managerClass.getDeclaredMethod("getService").invoke(null);
-            List<?> roots = (List<?>) manager.getClass().getMethod("getAllRootTaskInfos")
-                    .invoke(manager);
-            Object matched = null;
-            for (Object info : roots) {
-                Class<?> type = info.getClass();
-                int taskId = type.getField("taskId").getInt(info);
-                if (taskId != target.id) continue;
-                int display = type.getField("displayId").getInt(info);
-                int owner = type.getField("userId").getInt(info);
-                int[] children = (int[]) type.getField("childTaskIds").get(info);
-                Object configuration = type.getField("configuration").get(info);
-                Object window = configuration.getClass().getField("windowConfiguration")
-                        .get(configuration);
-                int activityType = (int) window.getClass().getMethod("getActivityType")
-                        .invoke(window);
-                int windowMode = (int) window.getClass().getMethod("getWindowingMode")
-                        .invoke(window);
-                ComponentName base = (ComponentName) type.getField("baseActivity").get(info);
-                if (!isIsolatedTarget(taskId, target.id, display, owner, user,
-                        activityType, windowMode, children) || base == null
-                        || !base.flattenToString().equals(target.component)) {
+            LiveTaskCompat.Root matched = null;
+            for (LiveTaskCompat.Root root : LiveTaskCompat.connect().roots()) {
+                if (root.id != target.id) continue;
+                if (!isIsolatedTarget(root.id, target.id, root.displayId, root.userId, user,
+                        root.activityType(), root.windowingMode(), root.children()) || root.baseActivity == null
+                        || !root.baseActivity.flattenToString().equals(target.component)) {
                     return "未转换：任务身份、用户或任务组已变化。";
                 }
                 if (matched != null) return "未转换：任务身份不唯一。";
-                matched = info;
+                matched = root;
             }
             if (matched == null) return "未转换：没有找到可独立调整的目标任务。";
-            Object token = matched.getClass().getField("token").get(matched);
+            Object token = matched.token;
             if (token == null) return "未转换：系统没有提供任务令牌。";
             Class<?> tokenClass = Class.forName("android.window.WindowContainerToken");
             Class<?> transactionClass = Class.forName("android.window.WindowContainerTransaction");

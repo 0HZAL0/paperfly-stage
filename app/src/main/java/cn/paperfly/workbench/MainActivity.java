@@ -9,8 +9,13 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsetsController;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import cn.paperfly.workbench.activation.RootActivation;
+import cn.paperfly.workbench.activation.ShizukuActivation;
+import cn.paperfly.workbench.activation.WirelessActivationActivity;
+import cn.paperfly.workbench.update.UpdateClient;
 import cn.paperfly.workbench.data.WorkspacePersistence;
 import cn.paperfly.workbench.model.WorkspaceLibrary;
 
@@ -21,19 +26,40 @@ public final class MainActivity extends Activity {
     private WorkbenchController controller;
     private HomeScreen home;
     private View entryLoading;
+    private TextView entryStatus;
+    private View cancelRoot;
+    private RootActivation rootActivation;
+    private ShizukuActivation shizukuActivation;
     private boolean recentLoading;
     private final RecentEntry recentEntry=new RecentEntry();
     private WorkspaceLibrary library;
     private Dialog activeDialog;
     private boolean active,launching,routingStage,autoEntryFallback;
+    private boolean waitingForShizukuAtFallback;
     private int loadGeneration;
     private int entryGeneration;
     private boolean authorized,workspaceLoaded,shortcutLoaded,resumingRetained;
     private String shortcutId;
     private final android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable autoEntryTimeout=()->{autoEntryFallback=true;if(home!=null)renderEntry();};
+    private final RootActivation.Listener rootChanged=this::onRootChanged;
+    private final Runnable shizukuChanged=this::onShizukuChanged;
+    private final Runnable tryAutoShizuku=()->{
+        if(active&&route.pending()&&!ActivationHost.ready())shizukuActivation.activateAutomatically();
+    };
+    private final Runnable autoEntryTimeout=()->{
+        tryAutoShizuku.run();
+        autoEntryFallback=true;
+        waitingForShizukuAtFallback=shizukuActivation.isActivating();
+        if(active&&route.pending()&&!waitingForShizukuAtFallback&&rootActivation.activateAutomatically())return;
+        if(home!=null)renderEntry();
+    };
     private void armAutoEntryFallback(){
-        autoEntryFallback=false;main.removeCallbacks(autoEntryTimeout);main.postDelayed(autoEntryTimeout,1500);
+        autoEntryFallback=false;waitingForShizukuAtFallback=false;cancelAutoEntryFallback();
+        main.postDelayed(tryAutoShizuku,1050);
+        main.postDelayed(autoEntryTimeout,1500);
+    }
+    private void cancelAutoEntryFallback(){
+        main.removeCallbacks(tryAutoShizuku);main.removeCallbacks(autoEntryTimeout);
     }
 
     @Override public void onCreate(Bundle saved){
@@ -41,6 +67,8 @@ public final class MainActivity extends Activity {
         boolean showHome=getIntent().getBooleanExtra(EXTRA_SHOW_HOME,false);
         if(saved==null&&!showHome&&shortcutId==null&&StageActivity.resumeRetained(this)){resumingRetained=true;finish();return;}
         route=new EntryRoute(saved==null?!showHome:saved.getBoolean("auto_entry"));
+        rootActivation=RootActivation.get(this);
+        shizukuActivation=ShizukuActivation.get(this);
         try{Activation.writeScript(this);}catch(Exception e){Toast.makeText(this,"激活脚本未生成，请重开 App 重试",Toast.LENGTH_LONG).show();}
         int paper=HomeScreen.paperColor(this);
         getWindow().setStatusBarColor(paper);getWindow().setNavigationBarColor(paper);
@@ -50,7 +78,7 @@ public final class MainActivity extends Activity {
             public void open(String id){openSet(id);}
             public void create(){createSet();}
             public void manage(){manageSets();}
-            public void activate(){wireless();}
+            public void activate(){openActivation();}
             public void help(){helpPanel();}
             public void retry(){reloadLibrary();}
         });
@@ -65,7 +93,15 @@ public final class MainActivity extends Activity {
         opening.setCompoundDrawables(null,icon,null,null);
         opening.setCompoundDrawablePadding(WorkbenchUi.dp(this,14));
         opening.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        entryLoading=opening;
+        entryStatus=opening;
+        LinearLayout loading=new LinearLayout(this);
+        loading.setOrientation(LinearLayout.VERTICAL);loading.setGravity(Gravity.CENTER);
+        loading.addView(opening,new LinearLayout.LayoutParams(-2,-2));
+        cancelRoot=WorkbenchUi.button(this,"取消激活",false);
+        cancelRoot.setOnClickListener(v->rootActivation.cancel());
+        LinearLayout.LayoutParams cancelParams=new LinearLayout.LayoutParams(-2,-2);
+        cancelParams.topMargin=WorkbenchUi.dp(this,14);loading.addView(cancelRoot,cancelParams);
+        entryLoading=loading;
         entry.addView(entryLoading,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
         renderEntry();
         setContentView(entry);
@@ -84,9 +120,32 @@ public final class MainActivity extends Activity {
         else{launching=true;updateEnter();startStage();}
     }
     private void renderEntry(){
-        boolean routing=EntryPresentation.hideHome(route.pending(),autoEntryFallback,routingStage,BridgeState.service()!=null);
+        RootActivation.Snapshot root=rootActivation.snapshot();
+        boolean waitingRoot=route.pending()&&root.busy;
+        boolean waitingShizuku=route.pending()&&shizukuActivation.isActivating();
+        boolean routing=EntryPresentation.hideHome(route.pending(),autoEntryFallback,routingStage,
+                BridgeState.service()!=null,waitingRoot||waitingShizuku);
+        entryStatus.setText(waitingRoot?R.string.home_root_activating:
+                waitingShizuku?R.string.home_shizuku_activating:R.string.home_entering_workspace);
+        cancelRoot.setVisibility(waitingRoot?View.VISIBLE:View.GONE);
         home.setVisibility(routing?View.INVISIBLE:View.VISIBLE);
         entryLoading.setVisibility(routing?View.VISIBLE:View.GONE);
+    }
+    private void onRootChanged(RootActivation.Snapshot state){
+        if(!active||isFinishing()||isDestroyed())return;
+        if(route.pending()&&state.automatic&&!state.busy){
+            autoEntryFallback=true;
+            if(!ActivationHost.ready())Toast.makeText(this,state.message,Toast.LENGTH_LONG).show();
+        }
+        updateEnter();
+    }
+    private void onShizukuChanged(){
+        if(!active||isFinishing()||isDestroyed())return;
+        if(waitingForShizukuAtFallback&&!shizukuActivation.isActivating()){
+            waitingForShizukuAtFallback=false;
+            if(route.pending()&&rootActivation.activateAutomatically())return;
+        }
+        updateEnter();
     }
     private void tryShortcut(){
         if(!authorized||!workspaceLoaded||!active||shortcutLoaded||shortcutId==null||launching)return;
@@ -129,6 +188,8 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onStart(){
         super.onStart();if(resumingRetained){resumingRetained=false;active=true;return;}
+        rootActivation.observe(rootChanged);
+        shizukuActivation.addListener(shizukuChanged);
         armAutoEntryFallback();active=true;launching=false;recentLoading=false;routingStage=false;workspaceLoaded=false;updateEnter();if(controller!=null)controller.refresh();reloadLibrary();
     }
     private void reloadLibrary(){
@@ -140,7 +201,7 @@ public final class MainActivity extends Activity {
     }
     private void createSet(){if(library!=null)new ApplicationSetEditor(this,library.current.style,this::showDialog,this::reloadLibrary).display();}
     private void manageSets(){if(library!=null)new WorkspaceManager(this,library.current,this::showDialog,definition->{
-        if(!active)return;if(authorized){launching=true;updateEnter();startStage();}else{reloadLibrary();Toast.makeText(this,"已选择应用组合，请先完成无线或 USB 激活",Toast.LENGTH_LONG).show();}
+        if(!active)return;if(authorized){launching=true;updateEnter();startStage();}else{reloadLibrary();Toast.makeText(this,"已选择应用组合，请先完成激活",Toast.LENGTH_LONG).show();}
     }).display();}
     private void showDialog(Dialog dialog){
         activeDialog=dialog;dialog.setOnDismissListener(d->{if(activeDialog==dialog){activeDialog=null;if(active&&!launching)reloadLibrary();}});dialog.show();
@@ -148,8 +209,9 @@ public final class MainActivity extends Activity {
     private void updateEnter(){
         renderEntry();
         home.state(authorized,workspaceLoaded,launching,recentLoading);
-        if(authorized&&workspaceLoaded&&!launching)tryShortcut();
-        if(route.take(active,authorized,workspaceLoaded,launching,shortcutId!=null)){routingStage=true;enterWorkspace();}
+        boolean entryReady=authorized&&!rootActivation.snapshot().busy;
+        if(entryReady&&workspaceLoaded&&!launching)tryShortcut();
+        if(route.take(active,entryReady,workspaceLoaded,launching,shortcutId!=null)){routingStage=true;enterWorkspace();}
     }
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putBoolean("auto_entry",route.pending());}
     @Override public void onConfigurationChanged(Configuration config){
@@ -157,28 +219,23 @@ public final class MainActivity extends Activity {
         if(activeDialog instanceof AppPanel)((AppPanel)activeDialog).configurationChanged();
         if(activeDialog instanceof WorkbenchDialog)((WorkbenchDialog)activeDialog).fit();
     }
-    private void wireless(){startActivity(new Intent(this,cn.paperfly.workbench.activation.WirelessActivationActivity.class));}
+    private void openActivation(){startActivity(new Intent(this,WirelessActivationActivity.class));}
     private void helpPanel(){
         WorkbenchDialog dialog=new WorkbenchDialog(this,"帮助与设置","开放工作台 · "+BuildConfig.VERSION_NAME,400);
-        dialog.row(WorkbenchIcon.Kind.NEXT,"软件更新","查看 GitHub 发布版本",true,false,()->{
-            dialog.dismiss();
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(
-                        "https://github.com/businiaoyo/paperfly-stage/releases/latest")));
-            } catch (android.content.ActivityNotFoundException e) {
-                android.widget.Toast.makeText(this,"请使用浏览器打开项目发布页",android.widget.Toast.LENGTH_LONG).show();
-            }
-        });
-        dialog.row(WorkbenchIcon.Kind.CHECK,authorized?"连接状态":"无线连接",authorized?"已连接，无需重新配对":"在这台平板上完成，无需电脑",true,false,this::wireless);
+        String updateSource=UpdateClient.usesGitHub()?"从 GitHub 检查并安装新版本":"从 NAS 检查并安装新版本";
+        dialog.row(WorkbenchIcon.Kind.NEXT,"软件更新",updateSource,true,false,()->{dialog.dismiss();startActivity(new Intent(this,SoftwareUpdateActivity.class));});
+        dialog.row(WorkbenchIcon.Kind.CHECK,authorized?"连接状态":"激活工作台",authorized?"已连接，可查看激活设置":"在这台平板上完成，无需电脑",true,false,this::openActivation);
         dialog.row(WorkbenchIcon.Kind.SHORTCUT,"USB 激活说明","使用电脑连接平板激活",true,false,this::activation);
         dialog.divider();dialog.row(WorkbenchIcon.Kind.MEMORY,"诊断记录","查看最近的窗口运行情况",true,false,this::report);
         showDialog(dialog);
     }
-    @Override protected void onStop(){active=false;entryGeneration++;recentEntry.cancel();super.onStop();}
+    @Override protected void onStop(){active=false;entryGeneration++;cancelAutoEntryFallback();
+        if(rootActivation!=null)rootActivation.unobserve(rootChanged);
+        if(shizukuActivation!=null)shizukuActivation.removeListener(shizukuChanged);recentEntry.cancel();super.onStop();}
     private void activation(){new AlertDialog.Builder(this).setTitle("USB 激活一次")
         .setMessage("1. 平板开启 USB 调试，连接电脑并允许调试。\n2. 在电脑运行随安装包提供的激活脚本，或运行：\n\n"+Activation.COMMAND+"\n\n显示已激活后即可拔线使用。设备重启、更新 APK 或服务被系统终止后，需要再次激活。")
         .setPositiveButton("检查激活",(d,w)->controller.refresh()).setNeutralButton("复制命令",(d,w)->getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("USB 激活",Activation.COMMAND))).show();}
     private void report(){String details=getSharedPreferences("workspace",MODE_PRIVATE).getString("last_stage_report","尚无窗口记录。");new AlertDialog.Builder(this).setTitle("最近的窗口记录").setMessage(details)
         .setPositiveButton("完成",null).setNeutralButton("设备诊断",(d,w)->controller.diagnose()).show();}
-    @Override protected void onDestroy(){active=false;loadGeneration++;main.removeCallbacks(autoEntryTimeout);recentEntry.close();if(activeDialog!=null)activeDialog.dismiss();if(controller!=null)controller.close();if(home!=null)home.close();super.onDestroy();}
+    @Override protected void onDestroy(){active=false;loadGeneration++;cancelAutoEntryFallback();recentEntry.close();if(activeDialog!=null)activeDialog.dismiss();if(controller!=null)controller.close();if(home!=null)home.close();super.onDestroy();}
 }

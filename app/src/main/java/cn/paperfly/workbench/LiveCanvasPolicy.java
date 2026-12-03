@@ -11,12 +11,14 @@ final class LiveCanvasPolicy {
         if(sdk<31)return false;
         if("lenovo".equalsIgnoreCase(manufacturer)&&"TB710FU".equalsIgnoreCase(device)&&sdk==35)return false;
         if("honor".equalsIgnoreCase(manufacturer)&&sdk==37)return false;
-        if("xiaomi".equalsIgnoreCase(manufacturer)&&"violin".equalsIgnoreCase(device)&&sdk==37)return false;
+        if("xiaomi".equalsIgnoreCase(manufacturer)
+                &&("violin".equalsIgnoreCase(device)||"dali".equalsIgnoreCase(device))
+                &&sdk==37)return false;
         return true;
     }
 
     static boolean ignoreActivitySizeRestrictions(String packageName) {
-        // Bilibili HD can lay out in a portrait pane, but its launcher requests landscape.
-        return "tv.danmaku.bilibilihd".equals(packageName);
+        // Both Bilibili variants can reflow when Android does not enforce their requested orientation.
+        return "tv.danmaku.bilibilihd".equals(packageName)||"tv.danmaku.bili".equals(packageName);
     }
 }

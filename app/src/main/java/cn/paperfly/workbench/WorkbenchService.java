@@ -22,10 +22,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Runs in the USB-activated built-in shell process, never in the application's UI process. */
-public final class WorkbenchService extends IWorkbenchService.Stub {
+/** Hosts real windows in the privileged helper process. */
+public class WorkbenchService extends IWorkbenchService.Stub {
     private static final int OUTPUT_LIMIT = 65536;
     private static final int COMMAND_TIMEOUT_SECONDS = 8;
+    private static final String LIVE_ONLY = "当前连接仅支持实时窗口工作台。";
     private static final Pattern COMPONENT = Pattern.compile(
             "[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*)*/"
                     + "\\.?[A-Za-z_$][A-Za-z0-9_$]*(?:\\.[A-Za-z_$][A-Za-z0-9_$]*)*");
@@ -36,23 +37,25 @@ public final class WorkbenchService extends IWorkbenchService.Stub {
     private static final Pattern RECT = Pattern.compile(
             "\\bbounds=\\[(-?\\d+),(-?\\d+)\\]\\[(-?\\d+),(-?\\d+)\\]");
     private final int ownerUid;
-    private final StageEngine stageEngine = new StageEngine();
+    private final StageEngine stageEngine;
     private final LiveWindowEngine liveEngine;
     private final RecentTaskAccess recentTasks;
 
     private volatile IBinder session;
     private IBinder.DeathRecipient sessionDeath;
 
-    public WorkbenchService(int ownerUid, Context shellContext) {
+    WorkbenchService(int ownerUid, Context serviceContext, boolean legacyWindows) {
         this.ownerUid = ownerUid;
-        recentTasks = new RecentTaskAccess(shellContext,ownerUid);
-        liveEngine = new LiveWindowEngine(shellContext,recentTasks);
+        // Physical-window commands and recovery journals belong to the standalone ADB helper.
+        stageEngine = legacyWindows ? new StageEngine() : null;
+        recentTasks = new RecentTaskAccess(serviceContext,ownerUid);
+        liveEngine = new LiveWindowEngine(serviceContext,recentTasks,ownerUid / 100000);
     }
 
-    synchronized void recoverLocal() { stageEngine.recover(); }
+    synchronized void recoverLocal() { if (stageEngine != null) stageEngine.recover(); }
     synchronized void cleanupLocal() {
         liveEngine.close();
-        stageEngine.cleanup();
+        if (stageEngine != null) stageEngine.cleanup();
         detachSession();
     }
     private void detachSession() {
@@ -187,12 +190,19 @@ public final class WorkbenchService extends IWorkbenchService.Stub {
     @Override public synchronized Bundle switchStage(String[] components, int index, int[] bounds,
                                                       int hostTask, IBinder token, boolean stableSwitching) throws RemoteException {
         checkCaller();
+        if (stageEngine == null) {
+            Bundle result = new Bundle();
+            result.putBoolean("success", false);
+            result.putString("detail", LIVE_ONLY);
+            return result;
+        }
         attachSession(token);
         return stageEngine.switchTo(components, index, bounds, hostTask, stableSwitching);
     }
 
     @Override public synchronized String endStage(int hostTask, boolean returnToHost) {
         checkCaller();
+        if (stageEngine == null) return LIVE_ONLY;
         String result = stageEngine.end(hostTask, returnToHost);
         detachSession();
         return result;
@@ -221,6 +231,7 @@ public final class WorkbenchService extends IWorkbenchService.Stub {
     @Override
     public synchronized String launch(String[] components, int[] bounds) {
         checkCaller();
+        if (stageEngine == null) return LIVE_ONLY;
         String invalid = validate(components, bounds);
         if (invalid != null) return "未执行：" + invalid;
         // Copy caller-owned data even for in-process tests.
@@ -493,8 +504,17 @@ public final class WorkbenchService extends IWorkbenchService.Stub {
     @Override
     public void destroy() {
         checkCaller();
-        cleanupLocal();
-        System.exit(0);
+        stopLocal();
+    }
+
+    final void stopLocal() {
+        long identity = Binder.clearCallingIdentity();
+        try {
+            cleanupLocal();
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+            System.exit(0);
+        }
     }
 
     static final class TaskRecord {

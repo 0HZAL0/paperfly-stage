@@ -1,6 +1,8 @@
 package cn.paperfly.workbench.activation;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
@@ -9,29 +11,46 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
+import android.os.IBinder;
 import android.provider.Settings;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
+import cn.paperfly.workbench.ActivationHost;
 import cn.paperfly.workbench.MainActivity;
+import cn.paperfly.workbench.R;
 
 /** A task-oriented connection wizard; all pairing and service behavior stays in the activation model. */
 public final class WirelessActivationActivity extends Activity implements WirelessActivation.Listener {
     private WirelessActivation activation;
+    private RootActivation rootActivation;
+    private ShizukuActivation shizukuActivation;
+    private final RootActivation.Listener rootChanged=state->changed(activation.snapshot());
+    private final Runnable shizukuChanged=()->changed(activation.snapshot());
     private TextView statusHeadline,status,advancedToggle;
     private View statusDot;
     private EditText pairingPort,code,connectPort;
-    private Button prepare,pair,connect,automaticConnect,cancel;
+    private Button prepare,pair,connect,automaticConnect,cancel,rootConnect;
     private LinearLayout advanced;
-    private boolean launchSettingsAfterPermission,resumed,returnAfterActivation,navigatingHome,advancedVisible;
+    private boolean launchSettingsAfterPermission,resumed,returnAfterActivation,navigatingHome,advancedVisible,rootRequested;
+    private LinearLayout shizukuCard;
+    private TextView shizukuStatus;
+    private Button shizukuAction;
+    private boolean shizukuRequested;
     static final String RETURN_AFTER_ACTIVATION="return_after_activation";
     private static final String SHOW_ADVANCED="show_advanced";
+    private static final String ROOT_REQUESTED="root_requested";
+    private static final String SHIZUKU_REQUESTED="shizuku_requested";
     private static final int PAPER=0xfff4f5f7,INK=0xff14161a,MUTED=0xff606670,STEEL=0xff22252b,ICE=0xffeaecf0;
     private View step1Bar,step2Bar,step3Bar;
 
     @Override public void onCreate(Bundle state){
         super.onCreate(state);returnAfterActivation=(state!=null&&state.getBoolean(RETURN_AFTER_ACTIVATION))||getIntent().getBooleanExtra(RETURN_AFTER_ACTIVATION,false);
+        rootRequested=state!=null&&state.getBoolean(ROOT_REQUESTED);rootActivation=RootActivation.get(this);
+        shizukuRequested=state!=null&&state.getBoolean(SHIZUKU_REQUESTED);
+        shizukuActivation=ShizukuActivation.get(this);
         advancedVisible=state!=null&&state.getBoolean(SHOW_ADVANCED);activation=WirelessActivation.get(this);getWindow().setStatusBarColor(PAPER);getWindow().setNavigationBarColor(PAPER);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setVerticalScrollBarEnabled(false);scroll.setBackgroundColor(PAPER);
         LinearLayout outer=column();outer.setGravity(Gravity.CENTER_HORIZONTAL);scroll.addView(outer);
@@ -50,14 +69,19 @@ public final class WirelessActivationActivity extends Activity implements Wirele
         LinearLayout stateCard=card(ICE);stateCard.setPadding(dp(18),dp(16),dp(18),dp(16));
         LinearLayout stateRow=row();statusDot=new View(this);GradientDrawable dot=round(STEEL);dot.setShape(GradientDrawable.OVAL);statusDot.setBackground(dot);stateRow.addView(statusDot,new LinearLayout.LayoutParams(dp(10),dp(10)));
         statusHeadline=text("正在检查连接…",17,INK,true);LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(0,-2,1);hp.leftMargin=dp(12);stateRow.addView(statusHeadline,hp);
-        cancel=button("取消",false);cancel.setOnClickListener(v->service(WirelessActivationService.CANCEL,null,0));cancel.setVisibility(View.GONE);stateRow.addView(cancel,new LinearLayout.LayoutParams(dp(76),dp(44)));stateCard.addView(stateRow);
+        cancel=button("取消",false);cancel.setOnClickListener(v->{
+            if(rootActivation.snapshot().busy)rootActivation.cancel();else service(WirelessActivationService.CANCEL,null,0);
+        });cancel.setVisibility(View.GONE);stateRow.addView(cancel,new LinearLayout.LayoutParams(dp(76),dp(44)));stateCard.addView(stateRow);
         status=text("",14,MUTED,false);status.setPadding(dp(22),dp(8),0,0);stateCard.addView(status);add(intro,stateCard,24);
         TextView privacy=text("配对信息仅保存在本机，不会上传。连接完成后即可进入工作台。",13,MUTED,false);add(intro,privacy,18);
 
         LinearLayout connectCard=card(Color.WHITE);connectCard.setPadding(dp(22),dp(22),dp(22),dp(22));
-        connectCard.addView(text("开始使用",21,INK,true));add(connectCard,text("之前连接过这台平板，直接继续即可。",14,MUTED,false),8);
-        automaticConnect=button("连接并继续",true);automaticConnect.setOnClickListener(v->{if(ActivationPresentation.primaryAction(activation.snapshot().ready)==ActivationPresentation.PrimaryAction.ENTER_WORKBENCH){startActivity(new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));finish();}else service(WirelessActivationService.CONNECT,null,0);});add(connectCard,automaticConnect,18);
+        connectCard.addView(text("无线调试",21,INK,true));add(connectCard,text("之前连接过这台平板，直接继续即可。",14,MUTED,false),8);
+        automaticConnect=button("连接并继续",true);automaticConnect.setOnClickListener(v->{if(ActivationPresentation.primaryAction(activation.snapshot().ready)==ActivationPresentation.PrimaryAction.ENTER_WORKBENCH)enterWorkbench();else service(WirelessActivationService.CONNECT,null,0);});add(connectCard,automaticConnect,18);
         prepare=button("首次连接 / 重新配对",false);prepare.setOnClickListener(v->requestPreparation());add(connectCard,prepare,10);add(actions,connectCard,0);
+
+        add(actions,makeShizukuCard(),14);
+        if(RootActivation.supported())add(actions,rootCard(),14);
 
         LinearLayout guide=card(0xffeceef2);guide.setPadding(dp(20),dp(18),dp(20),dp(18));guide.addView(text("3 步完成首次连接",17,INK,true));
         LinearLayout steps=row();
@@ -81,6 +105,108 @@ public final class WirelessActivationActivity extends Activity implements Wirele
             catch(IllegalArgumentException error){Toast.makeText(this,error.getMessage(),Toast.LENGTH_LONG).show();}});add(advanced,connect,10);
         Button licenses=button("开源组件许可",false);licenses.setOnClickListener(v->showLicenses());add(advanced,licenses,8);actions.addView(advanced);showAdvanced(advancedVisible);
     }
+    private LinearLayout makeShizukuCard() {
+        shizukuCard=card(Color.WHITE);
+        shizukuCard.setPadding(dp(22),dp(18),dp(22),dp(18));
+        shizukuCard.addView(text(getString(R.string.activation_shizuku_title),21,INK,true));
+        shizukuStatus=text("",14,MUTED,false);
+        shizukuStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        add(shizukuCard,shizukuStatus,8);
+        shizukuAction=button("",false);
+        shizukuAction.setOnClickListener(view->onShizukuAction(shizukuActivation.state()));
+        add(shizukuCard,shizukuAction,10);
+        shizukuCard.setVisibility(View.GONE);
+        return shizukuCard;
+    }
+    private void onShizukuAction(ShizukuActivation.State state) {
+        switch(state) {
+            case NOT_RUNNING, PERMISSION_DENIED, UNSUPPORTED -> openShizuku();
+            case CONNECTED, IN_USE -> {
+                IBinder current=ActivationHost.connectedHelper();
+                if(current==null)return;
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.activation_disconnect_title)
+                        .setMessage(R.string.activation_disconnect_detail)
+                        .setNegativeButton(android.R.string.cancel,null)
+                        .setPositiveButton(R.string.activation_disconnect,(dialog,which)->{
+                            if(shizukuActivation.state()!=state||ActivationHost.connectedHelper()!=current)return;
+                            shizukuRequested=false;
+                            rootRequested=false;
+                            returnAfterActivation=false;
+                            getIntent().removeExtra(RETURN_AFTER_ACTIVATION);
+                            shizukuActivation.disconnect();
+                        }).show();
+            }
+            case NEEDS_PERMISSION, READY, FAILED -> {
+                shizukuRequested=true;
+                rootRequested=false;
+                returnAfterActivation=false;
+                getIntent().removeExtra(RETURN_AFTER_ACTIVATION);
+                shizukuActivation.activate();
+                changed(activation.snapshot());
+            }
+            default -> { }
+        }
+    }
+    private void openShizuku() {
+        Intent manager=getPackageManager().getLaunchIntentForPackage(ShizukuActivation.MANAGER_PACKAGE);
+        if(manager!=null) {
+            try { startActivity(manager);return; }
+            catch(ActivityNotFoundException | SecurityException unavailable) { }
+        }
+        Toast.makeText(this,R.string.activation_shizuku_open_unavailable,Toast.LENGTH_LONG).show();
+    }
+    private void renderShizuku(ShizukuActivation.State state,boolean ready,boolean busy) {
+        shizukuCard.setVisibility(state==ShizukuActivation.State.NOT_INSTALLED?View.GONE:View.VISIBLE);
+        if(state==ShizukuActivation.State.NOT_INSTALLED)return;
+        int detail=switch(state) {
+            case NOT_RUNNING -> R.string.activation_shizuku_not_running;
+            case NEEDS_PERMISSION -> R.string.activation_shizuku_needs_permission;
+            case PERMISSION_DENIED -> R.string.activation_shizuku_permission_denied;
+            case UNSUPPORTED -> R.string.activation_shizuku_unsupported;
+            case READY -> R.string.activation_shizuku_ready;
+            case CONNECTING -> R.string.activation_shizuku_connecting;
+            case CONNECTED -> R.string.activation_shizuku_connected;
+            case FAILED -> R.string.activation_shizuku_failed;
+            case IN_USE -> ready?R.string.activation_shizuku_in_use:R.string.activation_shizuku_busy;
+            case NOT_INSTALLED -> 0;
+        };
+        String message=getString(detail);
+        if(!TextUtils.equals(shizukuStatus.getText(),message))shizukuStatus.setText(message);
+        int action=switch(state) {
+            case NOT_RUNNING, PERMISSION_DENIED, UNSUPPORTED -> R.string.activation_shizuku_open;
+            case NEEDS_PERMISSION -> R.string.activation_shizuku_authorize;
+            case READY -> R.string.activation_shizuku_connect;
+            case FAILED -> R.string.activation_shizuku_retry;
+            case CONNECTED -> R.string.activation_disconnect;
+            case IN_USE -> ready?R.string.activation_disconnect:0;
+            default -> 0;
+        };
+        shizukuAction.setVisibility(action==0?View.GONE:View.VISIBLE);
+        if(action!=0)shizukuAction.setText(action);
+        shizukuAction.setEnabled(!busy);
+        shizukuAction.setAlpha(busy?.45f:1);
+    }
+    private LinearLayout rootCard(){
+        LinearLayout card=card(Color.WHITE);card.setPadding(dp(22),dp(18),dp(22),dp(18));
+        card.addView(text("Root 激活",21,INK,true));
+        add(card,text("设备已 Root 时，可通过 Root 管理器授权。",14,MUTED,false),8);
+        rootConnect=button("使用 Root 直接激活",false);
+        rootConnect.setOnClickListener(v->{
+            shizukuRequested=false;
+            rootRequested=true;returnAfterActivation=false;getIntent().removeExtra(RETURN_AFTER_ACTIVATION);
+            if(!rootActivation.activate()){
+                rootRequested=false;
+                Toast.makeText(this,ActivationHost.ready()?"已有连接，可以进入工作台":"已有激活操作正在处理，请稍候",Toast.LENGTH_SHORT).show();
+            }
+        });
+        add(card,rootConnect,10);
+        Switch autoRoot=new Switch(this);autoRoot.setText(R.string.activation_auto_root);autoRoot.setTextColor(INK);
+        autoRoot.setTextSize(14);autoRoot.setMinHeight(dp(48));autoRoot.setChecked(rootActivation.autoEnabled());
+        autoRoot.setOnCheckedChangeListener((view,enabled)->rootActivation.setAutoEnabled(enabled));
+        add(card,autoRoot,4);add(card,text("Root 激活成功后生效。服务断开时，打开 App 即可尝试恢复。",13,MUTED,false),3);
+        return card;
+    }
     private void requestPreparation(){
         if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
             launchSettingsAfterPermission=true;requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},92);
@@ -96,6 +222,8 @@ public final class WirelessActivationActivity extends Activity implements Wirele
             catch(Exception e){startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}}}
     }
     private void service(String action,String code,int port){
+        shizukuRequested=false;
+        rootRequested=false;
         returnAfterActivation=!WirelessActivationService.CANCEL.equals(action);getIntent().putExtra(RETURN_AFTER_ACTIVATION,returnAfterActivation);
         Intent intent=new Intent(this,WirelessActivationService.class).setAction(action).putExtra("port",port);if(code!=null)intent.putExtra("code",code);
         try{startForegroundService(intent);}catch(RuntimeException error){Toast.makeText(this,"无法启动连接，请保持 App 在前台后重试",Toast.LENGTH_LONG).show();}
@@ -104,34 +232,58 @@ public final class WirelessActivationActivity extends Activity implements Wirele
         super.onRequestPermissionsResult(request,permissions,grants);if(request==92&&launchSettingsAfterPermission){launchSettingsAfterPermission=false;
             if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)prepare();else{showAdvanced(true);Toast.makeText(this,"通知未开启，可在高级选项中手动配对",Toast.LENGTH_LONG).show();}}
     }
-    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putBoolean(RETURN_AFTER_ACTIVATION,returnAfterActivation);out.putBoolean(SHOW_ADVANCED,advancedVisible);}
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);returnAfterActivation|=intent.getBooleanExtra(RETURN_AFTER_ACTIVATION,false);returnHomeIfReady(activation.snapshot());}
-    @Override protected void onResume(){super.onResume();resumed=true;returnHomeIfReady(activation.snapshot());}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putBoolean(RETURN_AFTER_ACTIVATION,returnAfterActivation);out.putBoolean(SHOW_ADVANCED,advancedVisible);out.putBoolean(ROOT_REQUESTED,rootRequested);out.putBoolean(SHIZUKU_REQUESTED,shizukuRequested);}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);returnAfterActivation|=intent.getBooleanExtra(RETURN_AFTER_ACTIVATION,false);changed(activation.snapshot());}
+    @Override protected void onResume(){super.onResume();resumed=true;changed(activation.snapshot());}
     @Override protected void onPause(){resumed=false;super.onPause();}
-    private void returnHomeIfReady(WirelessActivation.Snapshot state){
-        if(!resumed||!returnAfterActivation||!state.ready||state.busy||navigatingHome)return;
+    private void enterWorkbench(){
+        if(navigatingHome)return;
         navigatingHome=true;startActivity(new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));finish();
     }
-    @Override protected void onStart(){super.onStart();activation.discover(this,true);activation.observe(this);}
-    @Override protected void onStop(){activation.unobserve(this);activation.discover(this,false);super.onStop();}
+    @Override protected void onStart(){super.onStart();rootActivation.observe(rootChanged);shizukuActivation.addListener(shizukuChanged);activation.discover(this,true);activation.observe(this);}
+    @Override protected void onStop(){rootActivation.unobserve(rootChanged);shizukuActivation.removeListener(shizukuChanged);activation.unobserve(this);activation.discover(this,false);super.onStop();}
     @Override public void changed(WirelessActivation.Snapshot state){
-        statusHeadline.setText(state.ready?"连接已就绪":state.busy?"正在连接":"还需要一次连接");
-        status.setText(state.message);status.setTextColor(state.ready?0xff168a56:MUTED);((GradientDrawable)statusDot.getBackground()).setColor(state.ready?0xff168a56:state.busy?0xffd99438:0xff8b96a6);
+        RootActivation.Snapshot root=rootActivation.snapshot();
+        ShizukuActivation.State shizuku=shizukuActivation.state();
+        boolean shizukuBusy=shizuku==ShizukuActivation.State.CONNECTING;
+        boolean shizukuConnected=shizuku==ShizukuActivation.State.CONNECTED;
+        if(!shizukuBusy&&!shizukuConnected)shizukuRequested=false;
+        boolean nativeBusy=state.busy||root.busy;
+        boolean busy=nativeBusy||shizukuBusy;
+        boolean ready=state.ready&&!busy;
+        statusHeadline.setText(ready?"连接已就绪":shizukuBusy?"正在处理连接":nativeBusy?"正在连接":"还需要一次连接");
+        if(shizukuBusy||shizukuConnected)status.setText(R.string.activation_shizuku_method);
+        else status.setText(root.busy||rootRequested&&!root.message.isEmpty()?root.message:state.message);
+        status.setTextColor(ready?0xff168a56:MUTED);((GradientDrawable)statusDot.getBackground()).setColor(ready?0xff168a56:busy?0xffd99438:0xff8b96a6);
         if(step1Bar!=null){
-            ((GradientDrawable)step1Bar.getBackground()).setColor(state.ready?0xff168a56:STEEL);
-            ((GradientDrawable)step2Bar.getBackground()).setColor(state.ready?0xff168a56:state.busy?STEEL:0x2822252b);
-            ((GradientDrawable)step3Bar.getBackground()).setColor(state.ready?0xff168a56:0x2822252b);
+            ((GradientDrawable)step1Bar.getBackground()).setColor(ready?0xff168a56:STEEL);
+            ((GradientDrawable)step2Bar.getBackground()).setColor(ready?0xff168a56:nativeBusy?STEEL:0x2822252b);
+            ((GradientDrawable)step3Bar.getBackground()).setColor(ready?0xff168a56:0x2822252b);
         }
-        automaticConnect.setText(state.ready?"进入工作台":state.busy?"正在连接…":state.message.contains("未接受")||state.message.contains("失败")?"重试连接":"连接并继续");
-        for(Button button:new Button[]{prepare,pair,connect,automaticConnect}){button.setEnabled(!state.busy);button.setAlpha(state.busy?.45f:1);}
-        cancel.setVisibility(state.busy?View.VISIBLE:View.GONE);returnHomeIfReady(state);
+        automaticConnect.setText(ready?"进入工作台":busy?"正在连接…":state.message.contains("未接受")||state.message.contains("失败")?"重试连接":"连接并继续");
+        for(Button button:new Button[]{prepare,pair,connect,automaticConnect}){button.setEnabled(!busy);button.setAlpha(busy?.45f:1);}
+        if(rootConnect!=null){rootConnect.setVisibility(state.ready?View.GONE:View.VISIBLE);rootConnect.setEnabled(!busy);}
+        cancel.setVisibility(nativeBusy?View.VISIBLE:View.GONE);
+        renderShizuku(shizuku,state.ready,busy);
+        boolean completed=shizukuRequested?shizukuConnected:
+                rootRequested?root.successful&&ActivationHost.rootReady():returnAfterActivation;
+        if(resumed&&ready&&completed)enterWorkbench();
     }
     private void showLicenses(){
-        try(java.io.InputStream in=getAssets().open("third_party_notices.txt")){
-            java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();byte[] buffer=new byte[2048];int count;while((count=in.read(buffer))!=-1)bytes.write(buffer,0,count);
-            TextView notice=text(bytes.toString("UTF-8"),12,INK,false);notice.setPadding(dp(16),dp(12),dp(16),dp(12));ScrollView view=new ScrollView(this);view.addView(notice);
-            new android.app.AlertDialog.Builder(this).setTitle("开源组件许可").setView(view).setPositiveButton("完成",null).show();
+        try {
+            String licenses=readNotice("third_party_notices.txt")+"\n\n"+readNotice("licenses/Shizuku-MIT.txt");
+            TextView notice=text(licenses,12,INK,false);notice.setPadding(dp(16),dp(12),dp(16),dp(12));ScrollView view=new ScrollView(this);view.addView(notice);
+            new AlertDialog.Builder(this).setTitle("开源组件许可").setView(view).setPositiveButton("完成",null).show();
         }catch(Exception error){Toast.makeText(this,"无法读取组件许可",Toast.LENGTH_SHORT).show();}
+    }
+    private String readNotice(String path) throws java.io.IOException {
+        try(java.io.InputStream in=getAssets().open(path)) {
+            java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+            byte[] buffer=new byte[2048];
+            int count;
+            while((count=in.read(buffer))!=-1)bytes.write(buffer,0,count);
+            return bytes.toString("UTF-8");
+        }
     }
     private LinearLayout column(){LinearLayout v=new LinearLayout(this);v.setOrientation(LinearLayout.VERTICAL);return v;}
     private LinearLayout row(){LinearLayout v=new LinearLayout(this);v.setGravity(Gravity.CENTER_VERTICAL);return v;}

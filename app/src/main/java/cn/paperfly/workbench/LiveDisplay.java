@@ -6,6 +6,7 @@ import android.hardware.display.VirtualDisplay;
 import android.hardware.display.VirtualDisplayConfig;
 import android.os.Build;
 import android.util.Log;
+import android.view.Display;
 import android.view.Surface;
 
 /** Creates the engine's display, optionally allowing the app to reflow across pane shapes. */
@@ -48,6 +49,19 @@ final class LiveDisplay {
                 Log.d("WorkbenchLive", "Per-display size compatibility unavailable", unavailable);
             }
         }
-        return manager.createVirtualDisplay(name, width, height, density, surface, flags);
+        try {
+            return manager.createVirtualDisplay(name, width, height, density, surface, flags);
+        } catch (SecurityException denied) {
+            // Some Android releases expose these flags but do not grant them to shell.
+            int ordinaryFlags = flags & ~(optionalFlag(DisplayManager.class, "VIRTUAL_DISPLAY_FLAG_TRUSTED")
+                    | optionalFlag(DisplayManager.class, "VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP"));
+            if (ordinaryFlags == flags) throw denied;
+            Log.i("WorkbenchLive", "Using ordinary virtual display after optional flags were denied");
+            return manager.createVirtualDisplay(name, width, height, density, surface, ordinaryFlags);
+        }
+    }
+
+    static boolean isTrusted(VirtualDisplay display) {
+        return (display.getDisplay().getFlags() & optionalFlag(Display.class, "FLAG_TRUSTED")) != 0;
     }
 }
