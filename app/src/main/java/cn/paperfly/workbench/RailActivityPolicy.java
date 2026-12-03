@@ -92,6 +92,9 @@ final class RailActivityPolicy {
         return new Completion(request.generation==generation,success);
     }
     boolean complete(Request request,boolean success){return finish(request,success).current();}
+    void cancelUndispatchedPause(Request request){
+        for(int display:request.displays)pausing.remove(display);
+    }
     boolean isPaused(int display){return paused.contains(display);}
     boolean inactive(int display){return paused.contains(display)||pausing.contains(display)||resumeRequired.contains(display);}
     void invalidate(){generation++;}

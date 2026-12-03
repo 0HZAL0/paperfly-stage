@@ -12,6 +12,10 @@ final class StagePresentation {
     private final float[] parallelFractions={.5f,.5f,.5f,2f/3f,2f/3f};
 
     boolean workspaceFullscreen() { return workspaceFullscreen; }
+    static boolean parkBackgroundSurfaces(String manufacturer,String device,int sdk) {
+        // ZUXOS can freeze the host while its virtual displays still write to its buffers.
+        return LiveCanvasPolicy.lenovoY700Gen4OnApi36(manufacturer,device,sdk);
+    }
     boolean immersive() { return workspaceFullscreen; }
     boolean showsDock() { return !workspaceFullscreen; }
     boolean parallelMode() { return parallelMode; }

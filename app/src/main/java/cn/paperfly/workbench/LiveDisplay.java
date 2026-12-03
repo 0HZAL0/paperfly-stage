@@ -35,7 +35,8 @@ final class LiveDisplay {
     static VirtualDisplay create(DisplayManager manager, String packageName, int width, int height,
             int density, Surface surface, int flags) {
         String name = "OpenWorkbench " + packageName;
-        if (Build.VERSION.SDK_INT >= 36 && LiveCanvasPolicy.ignoreActivitySizeRestrictions(packageName)) {
+        if (Build.VERSION.SDK_INT >= 36 && LiveCanvasPolicy.ignoreActivitySizeRestrictions(Build.MANUFACTURER, Build.DEVICE,
+                Build.VERSION.SDK_INT, packageName)) {
             try {
                 // Android's optional setting is scoped to this trusted virtual display and
                 // must be enabled at creation, before the task reports its first configuration.

@@ -159,16 +159,14 @@ final class AppCatalog {
         if (version != generation) return;
         List<Entry> entries = new ArrayList<>();
         try {
-            Intent launchers = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            Intent launchers = AppLaunchEntries.launcherIntent();
             Set<String> seen = new HashSet<>();
             for (ResolveInfo result : packages.queryIntentActivities(launchers, 0)) {
                 if (version != generation) return;
                 ActivityInfo activity = result.activityInfo;
-                if (activity == null || activity.packageName == null || activity.name == null
-                        || activity.applicationInfo == null || !activity.applicationInfo.enabled
-                        || !activity.enabled || !activity.exported || ownPackage.equals(activity.packageName)
+                if (!AppLaunchEntries.isPublicEntry(activity) || ownPackage.equals(activity.packageName)
                         || !seen.add(activity.packageName)) continue;
-                String component = new ComponentName(activity.packageName, activity.name).flattenToString();
+                String component = AppLaunchEntries.component(activity).flattenToString();
                 String name = activity.packageName;
                 try {
                     CharSequence label = result.loadLabel(packages);

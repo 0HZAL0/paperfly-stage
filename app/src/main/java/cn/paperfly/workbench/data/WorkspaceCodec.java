@@ -23,7 +23,7 @@ import java.util.UUID;
 
 /** Versioned local format. New fields require a schema migration, not silent fallback. */
 public final class WorkspaceCodec {
-    public static final int SCHEMA_VERSION = 10;
+    public static final int SCHEMA_VERSION = 11;
 
     public WorkspaceLibrary decode(String json) throws IOException {
         try {
@@ -33,7 +33,9 @@ public final class WorkspaceCodec {
             List<WorkspaceDefinition> saved = new ArrayList<>();
             JSONArray items = root.getJSONArray("saved");
             for (int i = 0; i < items.length(); i++) saved.add(readDefinition(items.getJSONObject(i),version));
-            return new WorkspaceLibrary(readDefinition(root.getJSONObject("current"),version), saved);
+            Map<String, WorkspaceLibrary.PortraitChoice> choices = version >= 11
+                    ? readPortraitChoices(root.getJSONObject("portraitChoices")) : Collections.emptyMap();
+            return new WorkspaceLibrary(readDefinition(root.getJSONObject("current"),version), saved, choices);
         } catch (JSONException | IllegalArgumentException error) {
             throw new IOException("工作台配置无法读取，原文件已保留", error);
         }
@@ -43,9 +45,22 @@ public final class WorkspaceCodec {
         try {
             JSONArray saved = new JSONArray();
             for (WorkspaceDefinition definition : library.saved) saved.put(writeDefinition(definition));
+            JSONObject choices = new JSONObject();
+            for (Map.Entry<String, WorkspaceLibrary.PortraitChoice> entry : library.portraitChoices.entrySet())
+                choices.put(entry.getKey(), entry.getValue().name());
             return new JSONObject().put("schemaVersion", SCHEMA_VERSION)
-                    .put("current", writeDefinition(library.current)).put("saved", saved).toString();
+                    .put("current", writeDefinition(library.current)).put("saved", saved)
+                    .put("portraitChoices", choices).toString();
         } catch (JSONException error) { throw new IOException("工作台配置无法保存", error); }
+    }
+
+    private Map<String, WorkspaceLibrary.PortraitChoice> readPortraitChoices(JSONObject value) throws JSONException {
+        Map<String, WorkspaceLibrary.PortraitChoice> choices = new LinkedHashMap<>();
+        for (java.util.Iterator<String> keys = value.keys(); keys.hasNext();) {
+            String packageName = keys.next();
+            choices.put(packageName, WorkspaceLibrary.PortraitChoice.valueOf(requiredString(value, packageName)));
+        }
+        return choices;
     }
 
     public WorkspaceLibrary migrateLegacy(String components) throws IOException {

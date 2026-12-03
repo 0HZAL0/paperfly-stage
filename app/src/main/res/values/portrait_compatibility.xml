@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="portrait_menu_title">显示方向</string>
+    <string name="portrait_follow_workbench">跟随工作台</string>
+    <string name="portrait_prefer_window">竖窗</string>
+</resources>

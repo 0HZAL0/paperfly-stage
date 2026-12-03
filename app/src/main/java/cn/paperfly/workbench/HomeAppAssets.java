@@ -3,6 +3,7 @@ package cn.paperfly.workbench;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
@@ -31,16 +32,22 @@ final class HomeAppAssets implements AutoCloseable {
             Map<String,Entry> result=new HashMap<>();
             List<WorkspaceDefinition> definitions=new ArrayList<>(library.saved);definitions.add(library.current);
             int size=WorkbenchUi.dp(context,48);
+            PackageManager packages=context.getPackageManager();
             for(WorkspaceDefinition definition:definitions)for(WorkspaceCard card:definition.cards)for(AppTarget app:card.apps){
                 if(Thread.currentThread().isInterrupted())return;
                 if(result.containsKey(app.component))continue;
                 String label=app.packageName+"（暂不可用）";Bitmap bitmap=null;
-                try{
-                    ActivityInfo info=context.getPackageManager().getActivityInfo(ComponentName.unflattenFromString(app.component),0);
-                    label=info.loadLabel(context.getPackageManager()).toString();
-                    Drawable icon=info.loadIcon(context.getPackageManager());
-                    bitmap=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);icon.setBounds(0,0,size,size);icon.draw(new Canvas(bitmap));
-                }catch(Exception missing){/* Keep unavailable members in the presentation and configuration. */}
+                ActivityInfo entry=AppLaunchEntries.find(packages,ComponentName.unflattenFromString(app.component));
+                if(entry!=null){
+                    label=AppLaunchEntries.label(packages,entry);
+                    try{
+                        Drawable icon=entry.loadIcon(packages);
+                        if(icon!=null){
+                            Bitmap rendered=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);
+                            icon.setBounds(0,0,size,size);icon.draw(new Canvas(rendered));bitmap=rendered;
+                        }
+                    }catch(RuntimeException ignored){/* Keep the resolved label if the icon cannot be read. */}
+                }
                 result.put(app.component,new Entry(label,bitmap));
             }
             main.post(()->{if(!closed&&generation==request)ready.accept(Collections.unmodifiableMap(result));});

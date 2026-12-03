@@ -37,6 +37,13 @@ final class LiveTaskCompat {
         return result;
     }
 
+    List<Root> rootsOnDisplay(int displayId) throws ReflectiveOperationException {
+        List<?> infos = (List<?>) method("getAllRootTaskInfosOnDisplay", int.class).invoke(manager, displayId);
+        List<Root> result = new ArrayList<>(infos.size());
+        for (Object info : infos) result.add(read(info, null, false));
+        return result;
+    }
+
     Root focusedRoot() throws ReflectiveOperationException {
         Object info = method(legacy ? "getFocusedStackInfo" : "getFocusedRootTaskInfo").invoke(manager);
         return info == null ? null : read(info, null, true);
@@ -92,7 +99,7 @@ final class LiveTaskCompat {
                 : type.getField("isFocused").getBoolean(info);
         return new Root(id, displayId, userId, type.getField("visible").getBoolean(info), isFocused,
                 (ComponentName) type.getField("topActivity").get(info), base, token, children,
-                type.getField("configuration").get(info));
+                type.getField("configuration").get(info), info);
     }
 
     private static int legacyOwner(int[] children, int[] users) {
@@ -110,10 +117,11 @@ final class LiveTaskCompat {
         final Object token;
         private final int[] children;
         private final Object configuration;
+        private final Object taskInfo;
 
         private Root(int id, int displayId, int userId, boolean visible, boolean focused,
                      ComponentName topActivity, ComponentName baseActivity, Object token,
-                     int[] children, Object configuration) {
+                     int[] children, Object configuration, Object taskInfo) {
             this.id = id;
             this.displayId = displayId;
             this.userId = userId;
@@ -124,7 +132,10 @@ final class LiveTaskCompat {
             this.token = token;
             this.children = children == null ? null : children.clone();
             this.configuration = configuration;
+            this.taskInfo = taskInfo;
         }
+
+        Object taskInfo() { return taskInfo; }
 
         int[] children() { return children == null ? null : children.clone(); }
 

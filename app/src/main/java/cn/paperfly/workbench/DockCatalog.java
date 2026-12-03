@@ -1,5 +1,7 @@
 package cn.paperfly.workbench;
 import android.content.*;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.graphics.drawable.Drawable;
 import android.os.*;
 import java.util.*;
@@ -11,13 +13,31 @@ final class DockCatalog implements AutoCloseable {
     private final Context context;private final ExecutorService reader=Executors.newSingleThreadExecutor();private final Handler main=new Handler(Looper.getMainLooper());
     private final Map<String,Asset> cache=new HashMap<>();private final Set<String> pending=new HashSet<>();private boolean closed;private int generation;
     DockCatalog(Context context){this.context=context.getApplicationContext();}
-    Asset get(String component,Runnable changed){Asset cached=cache.get(component);if(cached!=null)return cached;
-        int requestGeneration=generation;
-        if(!closed&&pending.add(component))reader.execute(()->{ComponentName name=ComponentName.unflattenFromString(component);Asset value;
-            try{android.content.pm.ActivityInfo info=context.getPackageManager().getActivityInfo(name,0);if(!info.enabled||!info.applicationInfo.enabled||!info.exported)throw new IllegalArgumentException("Unavailable");value=new Asset(info.loadLabel(context.getPackageManager()).toString(),info.loadIcon(context.getPackageManager()));}
-            catch(Exception ignored){value=new Asset(name==null?component:name.getPackageName()+" · 暂不可用",null,true);}
-            Asset loaded=value;main.post(()->{if(closed||requestGeneration!=generation)return;pending.remove(component);cache.put(component,loaded);changed.run();});
-        });return new Asset(component,null);
+    Asset get(String component, Runnable changed) {
+        Asset cached = cache.get(component);
+        if (cached != null) return cached;
+        int requestGeneration = generation;
+        if (!closed && pending.add(component)) reader.execute(() -> {
+            ComponentName name = ComponentName.unflattenFromString(component);
+            PackageManager packages = context.getPackageManager();
+            ActivityInfo entry = AppLaunchEntries.find(packages, name);
+            Asset loaded;
+            if (entry == null) {
+                loaded = new Asset(name == null ? component : name.getPackageName() + " · 暂不可用", null, true);
+            } else {
+                Drawable icon = null;
+                try { icon = entry.loadIcon(packages); }
+                catch (RuntimeException ignored) { /* Icons may disappear before a package update is delivered. */ }
+                loaded = new Asset(AppLaunchEntries.label(packages, entry), icon);
+            }
+            main.post(() -> {
+                if (closed || requestGeneration != generation) return;
+                pending.remove(component);
+                cache.put(component, loaded);
+                changed.run();
+            });
+        });
+        return new Asset(component, null);
     }
     void invalidate(){generation++;cache.clear();pending.clear();}
     @Override public void close(){closed=true;reader.shutdown();main.removeCallbacksAndMessages(null);}

@@ -100,6 +100,10 @@ public class WorkbenchService extends IWorkbenchService.Stub {
         checkCaller();attachSession(token);long identity=Binder.clearCallingIdentity();
         try{return liveEngine.openInstance(windowId,component,surface,width,height,density,hostTask);}finally{Binder.restoreCallingIdentity(identity);}
     }
+    @Override public synchronized Bundle openLiveInstanceWithBuffer(String windowId,String component,android.view.Surface surface,int width,int height,int density,int hostTask,int bufferEdge,IBinder token)throws RemoteException{
+        checkCaller();attachSession(token);long identity=Binder.clearCallingIdentity();
+        try{return liveEngine.openInstance(windowId,component,surface,width,height,density,hostTask,bufferEdge);}finally{Binder.restoreCallingIdentity(identity);}
+    }
     @Override public synchronized Bundle rebindInstanceSurface(String windowId,android.view.Surface surface,IBinder token){
         checkCaller();if(token==null||!token.equals(session))throw new SecurityException("工作台会话已结束");
         long identity=Binder.clearCallingIdentity();try{return liveEngine.rebind(windowId,surface);}finally{Binder.restoreCallingIdentity(identity);}
@@ -168,8 +172,21 @@ public class WorkbenchService extends IWorkbenchService.Stub {
     }
 
     @Override public synchronized Bundle resizeLiveWindow(int displayId,int width,int height,int density,IBinder token){
+        return resizeLiveWindow(displayId,width,height,density,token,false);
+    }
+    @Override public synchronized Bundle resizeLiveWindowForFullscreen(int displayId,int width,int height,int density,IBinder token){
+        return resizeLiveWindow(displayId,width,height,density,token,true);
+    }
+    private Bundle resizeLiveWindow(int displayId,int width,int height,int density,IBinder token,boolean fullscreen){
         checkCaller();if(token==null||!token.equals(session))throw new SecurityException("工作台会话已结束");
-        long identity=Binder.clearCallingIdentity();try{return liveEngine.resizeOne(displayId,width,height,density);}finally{Binder.restoreCallingIdentity(identity);}
+        long identity=Binder.clearCallingIdentity();try{return liveEngine.resizeOne(displayId,width,height,density,fullscreen);}finally{Binder.restoreCallingIdentity(identity);}
+    }
+    @Override public synchronized Bundle liveActivityLayout(int displayId, IBinder token) {
+        checkCaller();
+        if (token == null || !token.equals(session)) return new Bundle();
+        long identity = Binder.clearCallingIdentity();
+        try { return liveEngine.activityLayout(displayId); }
+        finally { Binder.restoreCallingIdentity(identity); }
     }
     @Override public synchronized String closeLiveWindow(int displayId, IBinder token) {
         checkCaller();
@@ -185,6 +202,24 @@ public class WorkbenchService extends IWorkbenchService.Stub {
         long identity=Binder.clearCallingIdentity();
         try{return liveEngine.setLiveWindowsActive(displayIds==null?null:displayIds.clone(),active);}
         finally{Binder.restoreCallingIdentity(identity);}
+    }
+
+    @Override public synchronized Bundle setLiveStagePresented(boolean presented, IBinder token) {
+        checkCaller();
+        if (token == null || (session != null && !token.equals(session)))
+            throw new SecurityException("工作台会话已结束");
+        if (session == null) {
+            Bundle result = new Bundle();
+            result.putBoolean("success", true);
+            result.putIntArray("failedDisplays", new int[0]);
+            return result;
+        }
+        long identity = Binder.clearCallingIdentity();
+        try {
+            return liveEngine.setStagePresented(presented);
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
     }
 
     @Override public synchronized Bundle switchStage(String[] components, int index, int[] bounds,
