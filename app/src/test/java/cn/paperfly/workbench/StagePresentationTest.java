@@ -6,6 +6,13 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class StagePresentationTest {
+    @Test public void backgroundSurfaceParkingMatchesTheVerifiedZuxosDevice() {
+        assertTrue(StagePresentation.parkBackgroundSurfaces("LENOVO","TB322FC",36));
+        assertFalse(StagePresentation.parkBackgroundSurfaces("Lenovo","TB323FU",36));
+        assertFalse(StagePresentation.parkBackgroundSurfaces("Lenovo","TB322FC",35));
+        assertFalse(StagePresentation.parkBackgroundSurfaces("Lenovo",null,36));
+    }
+
     @Test public void workspaceFullscreenIsTheOnlyImmersiveModeAndTransitionsAreIdempotent() {
         StagePresentation p=new StagePresentation();
         assertFalse(p.workspaceFullscreen());assertFalse(p.immersive());assertTrue(p.showsDock());

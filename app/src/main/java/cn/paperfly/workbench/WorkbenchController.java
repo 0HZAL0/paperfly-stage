@@ -43,7 +43,7 @@ public final class WorkbenchController {
     public void refresh() {
         if (closed) return;
         service = BridgeState.service();
-        status(service == null ? "尚未激活，请在首页完成无线或 USB 激活" : "已激活 · 可以进入工作台", service != null);
+        status(service == null ? "尚未激活，请在首页选择激活方式" : "已激活 · 可以进入工作台", service != null);
     }
 
     public void diagnose() {
@@ -80,7 +80,7 @@ public final class WorkbenchController {
         IWorkbenchService current = authorizedService();
         if (current == null || !running.compareAndSet(false, true)) {
             Bundle failed = new Bundle();
-            failed.putString("detail", current == null ? "尚未激活，请返回应用列表查看无线激活入口。" : "正在切换，请稍候。");
+            failed.putString("detail", current == null ? "尚未激活，请返回首页选择激活方式。" : "正在切换，请稍候。");
             main.post(() -> { if (!closed) callback.complete(failed); });
             return;
         }
@@ -122,7 +122,7 @@ public final class WorkbenchController {
         if (closed) return;
         IWorkbenchService current = authorizedService();
         if (current == null) {
-            result(title, fallback + "尚未激活。请按首页的无线激活说明操作。");
+            result(title, fallback + "尚未激活。请返回首页选择激活方式。");
             return;
         }
         if (!running.compareAndSet(false, true)) {

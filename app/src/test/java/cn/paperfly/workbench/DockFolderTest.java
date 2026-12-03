@@ -107,7 +107,7 @@ public class DockFolderTest {
         assertTrue(migrated.current.options.dockAutoHide);
         assertEquals("saved", migrated.saved.get(0).id);
         assertEquals(saved.options.pinnedApps, migrated.saved.get(0).options.pinnedApps);
-        assertEquals(10, new JSONObject(disk.value).getInt("schemaVersion"));
+        assertEquals(WorkspaceCodec.SCHEMA_VERSION, new JSONObject(disk.value).getInt("schemaVersion"));
     }
 
     @Test public void savedFolderSnapshotSurvivesEditsAndCorruptMembersPreserveSource() throws Exception {

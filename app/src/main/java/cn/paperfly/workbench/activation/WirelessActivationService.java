@@ -2,6 +2,7 @@ package cn.paperfly.workbench.activation;
 
 import android.app.*;
 import android.content.Intent;
+import android.os.Build;
 import android.os.IBinder;
 import android.os.Handler;
 import android.os.Looper;
@@ -50,7 +51,9 @@ public final class WirelessActivationService extends Service implements Wireless
         Intent open=new Intent(this,WirelessActivationActivity.class).putExtra(WirelessActivationActivity.RETURN_AFTER_ACTIVATION,true).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent content=PendingIntent.getActivity(this,0,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         Intent reply=new Intent(this,WirelessActivationService.class).setAction(PAIR);
-        PendingIntent pairing=PendingIntent.getForegroundService(this,1,reply,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_MUTABLE);
+        int replyFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) replyFlags |= PendingIntent.FLAG_MUTABLE;
+        PendingIntent pairing=PendingIntent.getForegroundService(this,1,reply,replyFlags);
         RemoteInput input=new RemoteInput.Builder(REPLY).setLabel(state.pairingPort!=0?"输入 6 位配对码":"输入配对码，或“端口 配对码”").build();
         Notification.Action action=new Notification.Action.Builder(null,"输入配对码",pairing).addRemoteInput(input).build();
         Intent cancel=new Intent(this,WirelessActivationService.class).setAction(CANCEL);

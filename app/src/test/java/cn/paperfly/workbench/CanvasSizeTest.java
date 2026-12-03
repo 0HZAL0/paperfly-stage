@@ -82,4 +82,35 @@ public class CanvasSizeTest {
         assertEquals(0,size.width%2);assertEquals(0,size.height%2);assertTrue(size.width>=320);assertTrue(size.height<=1920);
         assertThrows(IllegalArgumentException.class,()->CanvasSize.from(0,1440,360));
     }
+    @Test public void legacyDisplaysCanRenderNativePixelsWithoutChangingLogicalLayout(){
+        CanvasSize before=CanvasSize.paneWithin(2685,1819,400,2685,1819);
+        CanvasSize nativeSize=CanvasSize.nativePaneWithin(2685,1819,400,2685,1819);
+        assertEquals(1920,before.width);assertEquals(1300,before.height);assertEquals(286,before.density);
+        assertEquals(2684,nativeSize.width);assertEquals(1818,nativeSize.height);assertEquals(400,nativeSize.density);
+        assertEquals(before.width*160f/before.density,nativeSize.width*160f/nativeSize.density,1);
+        assertEquals(before.height*160f/before.density,nativeSize.height*160f/nativeSize.density,1);
+    }
+    @Test public void nativeCanvasUsesTheExistingServiceEdgeLimitAsItsBudget(){
+        CanvasSize size=CanvasSize.nativePaneWithin(4000,2200,480,4000,2200);
+        assertEquals(3200,size.width);assertEquals(1760,size.height);assertEquals(384,size.density);
+        assertEquals(0,size.width%2);assertEquals(0,size.height%2);
+        assertEquals(1920,CanvasSize.paneWithin(4000,2200,480,4000,2200).width);
+    }
+    @Test public void stableBufferCoversNormalFullscreenAndBothOrientations(){
+        cn.paperfly.workbench.model.WorkspaceStyle style=cn.paperfly.workbench.model.WorkspaceStyle.DEFAULT;
+        int edge=CanvasSize.stableBufferEdge(3200,2136,2.5f,7,style);
+        assertEquals(edge,CanvasSize.stableBufferEdge(2136,3200,2.5f,7,style));
+        assertEquals(0,edge%2);assertTrue(edge>=1920&&edge<=3200);
+        for(int mode:new int[]{cn.paperfly.workbench.model.WorkspaceStyle.CARDS_DEFAULT,cn.paperfly.workbench.model.WorkspaceStyle.CARDS_COMPACT,cn.paperfly.workbench.model.WorkspaceStyle.CARDS_ICONS})
+            for(boolean portrait:new boolean[]{false,true})for(boolean full:new boolean[]{false,true}){
+                cn.paperfly.workbench.model.WorkspaceStyle current=new cn.paperfly.workbench.model.WorkspaceStyle(style.backgroundStart,style.backgroundMiddle,style.backgroundEnd,
+                        style.portraitRailDp,style.landscapeRailDp,style.maxRailFraction,false,mode,1f,"",0,true);
+                int width=portrait?2136:3200,height=portrait?3200:2136;
+                StageLayout layout=new StageLayout(width,height,2.5f,full,7,current);
+                layout.dockInset=full?0:Math.round(StageLayout.DOCK_INSET_DP*2.5f);
+                StageLayout.Bounds target=layout.canvasTarget(0,0);
+                assertTrue(target.width()<=edge);assertTrue(target.height()<=edge);
+            }
+        assertEquals(1920,CanvasSize.stableBufferEdge(1080,1920,2.75f,3,style));
+    }
 }

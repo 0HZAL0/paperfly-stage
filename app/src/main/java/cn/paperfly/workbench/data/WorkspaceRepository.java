@@ -27,6 +27,15 @@ public final class WorkspaceRepository {
     public synchronized void saveCurrent(WorkspaceDefinition current) throws IOException {
         commit(load().withCurrent(current));
     }
+    public synchronized WorkspaceLibrary setPortraitChoice(String packageName, WorkspaceLibrary.PortraitChoice choice)
+            throws IOException {
+        WorkspaceLibrary current = load();
+        WorkspaceLibrary updated;
+        try { updated = current.withPortraitChoice(packageName, choice); }
+        catch (IllegalArgumentException invalid) { throw new IOException("应用标识无效", invalid); }
+        commit(updated);
+        return library;
+    }
     public synchronized WorkspaceDefinition enterRecent(java.util.List<String> components)throws IOException{
         WorkspaceDefinition current=cn.paperfly.workbench.model.RecentWorkspace.merge(load().current,components);
         saveCurrent(current);return current;
@@ -35,7 +44,7 @@ public final class WorkspaceRepository {
         if(name==null||name.trim().isEmpty())throw new IOException("请输入组合名称");
         WorkspaceDefinition saved=current.withOptions(current.options.recipe()).named(java.util.UUID.randomUUID().toString(),name.trim());
         java.util.List<WorkspaceDefinition> list=new java.util.ArrayList<>(load().saved);list.add(saved);
-        commit(new WorkspaceLibrary(load().current,list));return saved;
+        commit(load().withSaved(list));return saved;
     }
     public synchronized WorkspaceDefinition activate(String id) throws IOException {
         WorkspaceDefinition saved=find(id);
@@ -46,16 +55,16 @@ public final class WorkspaceRepository {
         if(name==null||name.trim().isEmpty())throw new IOException("请输入组合名称");
         WorkspaceDefinition saved=find(id);java.util.List<WorkspaceDefinition> list=new java.util.ArrayList<>(load().saved);
         list.set(list.indexOf(saved),saved.named(saved.id,name.trim()));
-        commit(new WorkspaceLibrary(load().current,list));
+        commit(load().withSaved(list));
     }
     public synchronized void overwrite(String id,WorkspaceDefinition current) throws IOException {
         WorkspaceDefinition saved=find(id);java.util.List<WorkspaceDefinition> list=new java.util.ArrayList<>(load().saved);
         list.set(list.indexOf(saved),current.withOptions(current.options.recipe()).named(saved.id,saved.name));
-        commit(new WorkspaceLibrary(load().current,list));
+        commit(load().withSaved(list));
     }
     public synchronized void delete(String id) throws IOException {
         WorkspaceDefinition saved=find(id);java.util.List<WorkspaceDefinition> list=new java.util.ArrayList<>(load().saved);list.remove(saved);
-        commit(new WorkspaceLibrary(load().current,list));
+        commit(load().withSaved(list));
     }
     private WorkspaceDefinition find(String id)throws IOException {
         for(WorkspaceDefinition saved:load().saved)if(saved.id.equals(id))return saved;

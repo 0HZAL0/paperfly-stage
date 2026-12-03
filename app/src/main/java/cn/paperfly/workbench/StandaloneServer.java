@@ -4,49 +4,59 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
-import android.net.Uri;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
+import java.util.UUID;
 
-/** Loaded from this APK with app_process by the user's authorized local ADB session, never by the app UID. */
+/** Loaded from the installed APK by an authorized ADB shell or Root manager. */
 @SuppressLint({"PrivateApi", "BlockedPrivateApi"})
 public final class StandaloneServer {
     private static final String APP = "cn.paperfly.workbench";
+    private static final String ROOT_TAG = "WorkbenchRoot";
+    private static final long ROOT_ATTACH_LIMIT_MS = 35000;
     public static void main(String[] args) {
+        int uid = android.os.Process.myUid();
+        boolean root = uid == 0;
         try {
-            if (android.os.Process.myUid() != 2000 && android.os.Process.myUid() != 0)
-                throw new SecurityException("Start this helper from an authorized ADB shell");
-            // Leave the bootstrap shell's process group before Android starts any worker threads.
-            // This changes no UID or permissions; it prevents terminal/session cleanup reaching us.
+            if (uid != 2000 && !root) throw new SecurityException("Start this helper from an authorized session");
+            if (root && (Build.VERSION.SDK_INT < 34 || args.length != 1))
+                throw new SecurityException("Root helper requires Android 14 and an in-app activation request");
+            String request = root ? UUID.fromString(args[0]).toString() : null;
+            long rootDeadline = SystemClock.elapsedRealtime() + ROOT_ATTACH_LIMIT_MS;
+            // Leave the bootstrap shell's session before starting the helper's worker threads.
             try { android.system.Os.setsid(); }
             catch(android.system.ErrnoException alreadyLeader) { System.out.println("Session detach: "+alreadyLeader.errno); }
             android.os.Process.class.getMethod("setArgV0", String.class)
-                    .invoke(null, "paperfly_workbench_server");
+                    .invoke(null, root ? "paperfly_workbench_root" : "paperfly_workbench_server");
             Looper.prepareMainLooper();
-            Class<?> thread = Class.forName("android.app.ActivityThread");
-            Object activityThread = thread.getMethod("systemMain").invoke(null);
-            Context system = (Context) thread.getMethod("getSystemContext").invoke(activityThread);
-            Context shell = system.createPackageContext("com.android.shell", 0);
-            ServerValidation.attach(shell);
-            PackageInfo initial = shell.getPackageManager().getPackageInfo(APP, 0);
+            Context context = PrivilegedServiceContext.create(true);
+            if (!root) ServerValidation.attach(context);
+            PackageInfo initial = context.getPackageManager().getPackageInfo(APP, 0);
             ApplicationInfo info = initial.applicationInfo;
-            WorkbenchService service = new WorkbenchService(info.uid, shell);
+            WorkbenchService service = new WorkbenchService(info.uid, context, !root);
             service.recoverLocal();
-            System.out.println("OpenWorkbench " + BuildConfig.VERSION_NAME + " helper UID=" + android.os.Process.myUid());
-            Thread watcher = new Thread(() -> watch(shell, service, info.uid, initial.lastUpdateTime), "workbench-client-watch");
-            watcher.start();
+            String started = "OpenWorkbench " + BuildConfig.VERSION_NAME + " helper UID=" + uid;
+            if (root) Log.i(ROOT_TAG, started); else System.out.println(started);
             Runtime.getRuntime().addShutdownHook(new Thread(service::cleanupLocal));
+            new Thread(() -> watch(context, service, info.uid, initial.lastUpdateTime, uid, request, rootDeadline),
+                    "workbench-client-watch").start();
             Looper.loop();
         } catch (Throwable error) {
-            error.printStackTrace();
+            if (root) Log.e(ROOT_TAG, "Root helper startup failed", error); else error.printStackTrace();
             System.exit(1);
         }
     }
 
-    private static void watch(Context context, WorkbenchService service, int ownerUid, long installedAt) {
+    private static void watch(Context context, WorkbenchService service, int ownerUid, long installedAt,
+                              int uid, String request, long rootDeadline) {
         int deliveredPid = -1;
         StandaloneWatchPolicy policy = new StandaloneWatchPolicy();
         while (true) {
+            if (request != null && SystemClock.elapsedRealtime() >= rootDeadline) System.exit(0);
             long delayMs;
             try {
                 PackageInfo pkg = context.getPackageManager().getPackageInfo(APP, 0);
@@ -66,30 +76,42 @@ public final class StandaloneServer {
                     Bundle extras = new Bundle();
                     extras.putInt("version", BuildConfig.VERSION_CODE);
                     extras.putBinder("service", service.asBinder());
-                    Bundle response = deliver(extras);
+                    if (request != null) extras.putString("root_request", request);
+                    Bundle response = deliver(extras, uid, ownerUid / 100000);
                     if (response != null && response.getBoolean("attached")) {
                         deliveredPid = pid;
-                        System.out.println("Attached to app process " + pid);
+                        request = null;
+                        if (uid == 0) Log.i(ROOT_TAG, "Attached to app process " + pid);
+                        else System.out.println("Attached to app process " + pid);
+                    } else if (response != null && response.getBoolean("in_use")) {
+                        System.out.println("Another workbench helper is already attached.");
+                        System.exit(0);
+                    } else if (request != null && response != null && !response.getBoolean("pending")) {
+                        System.exit(0);
                     }
                 }
                 delayMs = policy.onSuccess(pid >= 0 && pid == deliveredPid);
+            } catch (PackageManager.NameNotFoundException removed) {
+                System.exit(0);
+                return;
             } catch (Throwable error) {
                 delayMs = policy.onFailure();
                 if (policy.shouldLogFailure(android.os.SystemClock.elapsedRealtime())) {
-                    System.err.println("Waiting for app: " + error.getClass().getSimpleName() + ": " + error.getMessage());
+                    if (uid == 0) Log.w(ROOT_TAG, "Waiting for app", error);
+                    else System.err.println("Waiting for app: " + error.getClass().getSimpleName() + ": " + error.getMessage());
                 }
             }
+            if (request != null) delayMs = Math.min(delayMs, Math.max(1, rootDeadline - SystemClock.elapsedRealtime()));
             try { Thread.sleep(delayMs); }
             catch (InterruptedException stopped) { return; }
         }
     }
 
     /** Same external-provider acquisition as Android's shell `content` command. */
-    private static Bundle deliver(Bundle extras) throws Exception {
+    private static Bundle deliver(Bundle extras, int uid, int user) throws Exception {
         String authority = APP + ".bridge";
         Object manager = Class.forName("android.app.ActivityManager").getMethod("getService").invoke(null);
         android.os.IBinder token = new android.os.Binder();
-        int user = android.os.Process.myUid() / 100000;
         Object holder = manager.getClass().getMethod("getContentProviderExternal", String.class,
                 int.class, android.os.IBinder.class, String.class)
                 .invoke(manager, authority, user, token, "workbench-activation");
@@ -97,8 +119,9 @@ public final class StandaloneServer {
         try {
             Object provider = holder.getClass().getField("provider").get(holder);
             if (android.os.Build.VERSION.SDK_INT >= 31) {
-                android.content.AttributionSource source = new android.content.AttributionSource.Builder(
-                        android.os.Process.myUid()).setPackageName("com.android.shell").build();
+                // Match the system content command's attribution for privileged callers.
+                android.content.AttributionSource source = new android.content.AttributionSource.Builder(uid)
+                        .setPackageName(uid == 0 ? "root" : "com.android.shell").build();
                 return (Bundle) provider.getClass().getMethod("call", android.content.AttributionSource.class,
                         String.class, String.class, String.class, Bundle.class)
                         .invoke(provider, source, authority, "attach", null, extras);

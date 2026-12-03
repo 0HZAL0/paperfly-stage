@@ -135,6 +135,26 @@ final class StageLayout {
         return new Bounds(left,top+caption,left+card.width()*p.width,Math.max(top+caption+1,top+card.height()*p.height));
     }
 
+    static boolean fitsAtNativeScale(Bounds pane,int canvasWidth,int canvasHeight){
+        float extraX=pane.width()-canvasWidth,extraY=pane.height()-canvasHeight;
+        return extraX>=0&&extraX<2f&&extraY>=0&&extraY<2f;
+    }
+    static Bounds fitCanvasAtNativeScale(Bounds pane,int canvasWidth,int canvasHeight){
+        return fitsAtNativeScale(pane,canvasWidth,canvasHeight)
+                ?centerNativeCanvas(pane,canvasWidth,canvasHeight):fitCanvas(pane,canvasWidth,canvasHeight);
+    }
+
+    static Bounds fitPortraitCanvas(Bounds pane,int canvasWidth,int canvasHeight,boolean nativePixels){
+        return nativePixels&&pane.width()>=canvasWidth&&pane.height()>=canvasHeight
+                ?centerNativeCanvas(pane,canvasWidth,canvasHeight):fitCanvas(pane,canvasWidth,canvasHeight);
+    }
+
+    private static Bounds centerNativeCanvas(Bounds pane,int canvasWidth,int canvasHeight){
+        float left=Math.round(pane.left+(pane.width()-canvasWidth)/2f);
+        float top=Math.round(pane.top+(pane.height()-canvasHeight)/2f);
+        return new Bounds(left,top,left+canvasWidth,top+canvasHeight);
+    }
+
     /** Fit the existing canvas without stretching, cropping or changing application configuration. */
     static Bounds fitCanvas(Bounds pane, int canvasWidth, int canvasHeight) {
         float scale = Math.min(pane.width() / canvasWidth, pane.height() / canvasHeight);

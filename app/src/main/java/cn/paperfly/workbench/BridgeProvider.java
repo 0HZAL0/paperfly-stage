@@ -14,16 +14,19 @@ public final class BridgeProvider extends ContentProvider {
     @Override public boolean onCreate() { return true; }
     @Override public Bundle call(String method, String arg, Bundle extras) {
         int version = extras == null ? -1 : extras.getInt("version", -1);
-        if (!"attach".equals(method) || !BridgeAccess.accepts(Binder.getCallingUid(), version,
-                BuildConfig.VERSION_CODE)) throw new SecurityException("Only the matching shell helper may attach");
+        int uid = Binder.getCallingUid();
+        if (!"attach".equals(method) || !BridgeAccess.accepts(uid, version,
+                BuildConfig.VERSION_CODE)) throw new SecurityException("Only the matching helper may attach");
         IBinder service = extras.getBinder("service");
+        Bundle response = new Bundle();
         try {
             if (service == null || !"cn.paperfly.workbench.IWorkbenchService".equals(service.getInterfaceDescriptor()))
                 throw new SecurityException("Unexpected service interface");
-            BridgeState.attach(service);
+            BridgeState.AttachResult result = BridgeState.attach(service, uid, extras.getString("root_request"));
+            response.putBoolean("attached", result == BridgeState.AttachResult.ATTACHED);
+            response.putBoolean("pending", result == BridgeState.AttachResult.PENDING);
+            response.putBoolean("in_use", result == BridgeState.AttachResult.IN_USE);
         } catch (RemoteException error) { throw new IllegalStateException(error); }
-        Bundle response = new Bundle();
-        response.putBoolean("attached", true);
         return response;
     }
     @Override public Cursor query(Uri uri, String[] projection, String selection, String[] args, String order) { throw new UnsupportedOperationException(); }

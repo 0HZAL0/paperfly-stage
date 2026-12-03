@@ -26,5 +26,9 @@ interface IWorkbenchService {
     Bundle openLiveInstance(String windowId, String component, in Surface surface, int width, int height, int density, int hostTask, IBinder session) = 18;
     Bundle rebindInstanceSurface(String windowId, in Surface surface, IBinder session) = 19;
     Bundle setLiveWindowsActive(in int[] displayIds, boolean active, IBinder session) = 20;
+    Bundle openLiveInstanceWithBuffer(String windowId, String component, in Surface surface, int width, int height, int density, int hostTask, int bufferEdge, IBinder session) = 24;
+    Bundle liveActivityLayout(int displayId, IBinder session) = 23;
+    Bundle resizeLiveWindowForFullscreen(int displayId, int width, int height, int density, IBinder session) = 21;
+    Bundle setLiveStagePresented(boolean presented, IBinder session) = 25;
     void destroy() = 16777114;
 }

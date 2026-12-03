@@ -45,6 +45,10 @@ public final class WorkspacePersistence {
             catch(IOException e){main.post(()->failed.accept(e.getMessage()));}});
     }
     public void library(Consumer<WorkspaceLibrary> done,Consumer<String> failed){submit(repository::load,done,failed);}
+    public void setPortraitChoice(String packageName, WorkspaceLibrary.PortraitChoice choice,
+                                  Consumer<WorkspaceLibrary> done, Consumer<String> failed) {
+        submit(() -> repository.setPortraitChoice(packageName, choice), done, failed);
+    }
     public void saveAs(WorkspaceDefinition current,String name,Consumer<WorkspaceDefinition> done,Consumer<String> failed){submit(()->repository.saveAs(current,name),done,failed);}
     public void activate(String id,Consumer<WorkspaceDefinition> done,Consumer<String> failed){submit(()->repository.activate(id),done,failed);}
     public void enterRecent(java.util.List<String> components,Consumer<WorkspaceDefinition> done,Consumer<String> failed){

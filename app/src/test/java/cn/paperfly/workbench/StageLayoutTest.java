@@ -84,6 +84,30 @@ public class StageLayoutTest {
         }
     }
 
+    @Test public void nativeCanvasFitUsesOneToOnePixelsAndAnIntegerOrigin(){
+        StageLayout.Bounds pane=new StageLayout.Bounds(495,20,3180,1839);
+        StageLayout.Bounds shown=StageLayout.fitCanvasAtNativeScale(pane,2684,1818);
+        assertEquals(496,shown.left,0);assertEquals(21,shown.top,0);
+        assertEquals(3180,shown.right,0);assertEquals(1839,shown.bottom,0);
+        assertEquals(2684,shown.width(),0);assertEquals(1818,shown.height(),0);
+        assertEquals(shown.left%1,0,0);assertEquals(shown.top%1,0,0);
+    }
+    @Test public void nativeCanvasFitStillLetterboxesDifferentSizes(){
+        StageLayout.Bounds pane=new StageLayout.Bounds(100,200,1100,1000);
+        StageLayout.Bounds expected=StageLayout.fitCanvas(pane,2684,1818);
+        StageLayout.Bounds shown=StageLayout.fitCanvasAtNativeScale(pane,2684,1818);
+        assertEquals(expected.left,shown.left,0);assertEquals(expected.top,shown.top,0);
+        assertEquals(expected.right,shown.right,0);assertEquals(expected.bottom,shown.bottom,0);
+    }
+
+    @Test public void nativeCanvasFitAlignsFractionalSplitWithoutResampling(){
+        StageLayout.Bounds pane=new StageLayout.Bounds(495,20,1832.5f,1839);
+        StageLayout.Bounds shown=StageLayout.fitCanvasAtNativeScale(pane,1336,1818);
+        assertEquals(496,shown.left,0);assertEquals(21,shown.top,0);
+        assertEquals(1832,shown.right,0);assertEquals(1839,shown.bottom,0);
+        assertEquals(1336,shown.width(),0);assertEquals(1818,shown.height(),0);
+    }
+
     private StageLayout scene(boolean portrait,boolean full,int count) {
         int w=portrait?1440:2304,h=portrait?2304:1440;
         int left=full?StageLayout.fullPrimaryLeft(w,h,2.25f,WorkspaceStyle.DEFAULT):0;

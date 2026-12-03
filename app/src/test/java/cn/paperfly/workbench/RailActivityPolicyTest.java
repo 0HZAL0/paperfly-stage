@@ -28,6 +28,23 @@ public class RailActivityPolicyTest {
         assertFalse(policy.isPaused(20));
     }
 
+    @Test public void skippedPauseKeepsTheWholeCardLiveWhenItsPreviewCannotBeRead(){
+        RailActivityPolicy policy=new RailActivityPolicy();
+        policy.setKeepActive(false);
+        RailActivityPolicy.Card main=card("main",true,true,10);
+        RailActivityPolicy.Card side=card("side",false,true,20,21);
+        RailActivityPolicy.Request pending=policy.sync(cards(main,side),true);
+        assertTrue(policy.inactive(20));
+        assertTrue(policy.inactive(21));
+
+        policy.cancelUndispatchedPause(pending);
+
+        assertFalse(policy.inactive(20));
+        assertFalse(policy.inactive(21));
+        assertNull(policy.sync(cards(main,card("side",false,true,false,20,21)),true));
+        assertNotNull(policy.sync(cards(main,side),true));
+    }
+
     @Test public void pausedSurfaceWithZeroFramesCanResume(){
         RailActivityPolicy policy=new RailActivityPolicy();policy.setKeepActive(false);
         RailActivityPolicy.FrameGate gate=new RailActivityPolicy.FrameGate();

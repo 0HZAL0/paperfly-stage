@@ -68,13 +68,13 @@ Dock 可以单独隐藏。想减少侧栏应用的活动时，也可以关闭「
 2. 在系统开发者选项中打开无线调试，选择「使用配对码配对设备」。保持配对弹窗打开，在工作台的无线激活通知中输入六位配对码。
 3. 回到工作台，确认服务已连接，再添加第一个应用。重启设备或覆盖安装后，如提示服务未连接，可用已配对身份重新连接。
 
-激活通过本机 ADB 启动辅助服务，用于管理工作台里的应用窗口和输入，无需 root。无线配对仅连接本机回环地址。使用电脑也可通过 [macOS USB 激活脚本](scripts/activate-usb.command) 激活。
+无线和 USB 激活通过本机 ADB 启动辅助服务，用于管理工作台里的应用窗口和输入，无需 Root。无线配对仅连接本机回环地址。使用电脑也可通过 [macOS USB 激活脚本](scripts/activate-usb.command) 激活。已安装 Shizuku 13+ 的主用户可选择 Shizuku 激活，已 Root 的 Android 14+ 主用户可通过现有 Root 管理器授权激活。
 
 ## 兼容性
 
-开发期间在荣耀平板、小米平板 7 系列、联想小新平板 Pro GT 上验证过部分场景。系统版本和应用本身会影响软键盘、旋转与窗口尺寸变化。例如荣耀部分设备的微信全屏会保持原生比例，可能留边。V1 发布前重新执行了自动检查，未逐台重跑实机回归。
+开发期间在荣耀平板、小米平板 7 系列、联想小新平板 Pro GT 上验证过部分场景。系统版本和应用本身会影响软键盘、旋转与窗口尺寸变化。例如荣耀部分设备的微信全屏会保持原生比例，可能留边。每版验证范围见对应的 GitHub 发布说明。
 
-GitHub 用户可从 [Releases](https://github.com/businiaoyo/paperfly-stage/releases) 获取更新。公开构建中的「软件更新」会打开 GitHub 发布页。
+从 V1.1.0 起，可在「管理首页 → 帮助与设置 → 软件更新」检查、下载并校验 GitHub 上的正式版，随后由系统安装器确认安装。V1.0.x 用户可先从 [Releases](https://github.com/businiaoyo/paperfly-stage/releases) 下载 APK 覆盖安装。覆盖安装保留工作台配置，重新打开后可按提示激活。
 
 ## 从源码构建
 
@@ -85,7 +85,7 @@ python3 scripts/check-architecture.py
 ./gradlew :app:testDebugUnitTest :wireless-adb:testDebugUnitTest :app:assembleDebug :app:lintDebug
 ```
 
-安装包位于 `app/build/outputs/apk/debug/app-debug.apk`。V1 公开源码通过架构检查和 464 项单元测试，App Debug Lint 为 0 错误、46 条警告。
+安装包位于 `app/build/outputs/apk/debug/app-debug.apk`。
 
 ## 源码导航
 

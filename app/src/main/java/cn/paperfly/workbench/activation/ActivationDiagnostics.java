@@ -10,9 +10,14 @@ import java.util.Locale;
 
 /** Bounded private lifecycle evidence. Never pass codes, keys, credentials or command input here. */
 final class ActivationDiagnostics {
+    private static ActivationDiagnostics instance;
     private final SharedPreferences preferences;
     private final ArrayDeque<String> events=new ArrayDeque<>();
-    ActivationDiagnostics(Context context){preferences=context.getSharedPreferences("wireless_activation",Context.MODE_PRIVATE);}
+    private ActivationDiagnostics(Context context){preferences=context.getSharedPreferences("wireless_activation",Context.MODE_PRIVATE);}
+    static synchronized ActivationDiagnostics get(Context context){
+        if(instance==null)instance=new ActivationDiagnostics(context.getApplicationContext());
+        return instance;
+    }
     synchronized void record(String event){
         events.addLast(SystemClock.elapsedRealtime()+" "+event);
         while(events.size()>80)events.removeFirst();

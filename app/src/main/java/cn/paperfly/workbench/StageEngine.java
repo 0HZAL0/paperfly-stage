@@ -40,21 +40,21 @@ final class StageEngine {
             requireShell();
             validate(targets, index, bounds);
             int currentUser = currentUser();
-            Object manager = manager();
+            LiveTaskCompat tasks = LiveTaskCompat.connect();
             if (selection == null || host != hostTask || user != currentUser || !Arrays.equals(selection, targets)) {
                 cleanup();
                 if (JOURNAL.exists()) throw new IllegalStateException("上次窗口未恢复，请重新激活后重试。");
                 selection = targets.clone(); active = -1; host = hostTask; user = currentUser;
                 visited = new Root[targets.length];
             }
-            List<Root> roots = roots(manager, user);
+            List<Root> roots = roots(tasks, user);
             Root backdrop = byId(roots, hostTask);
             if (backdrop == null || !backdrop.component.getPackageName().equals("cn.paperfly.workbench"))
                 throw new IllegalStateException("工作台页面已不在当前显示器，请重新进入。");
             if (stableSwitching) transitionScale.begin();
             Root previous = active >= 0 ? revalidate(roots, visited[active]) : null;
             if (previous != null && active != index) {
-                byte[] thumb = snapshot(manager, previous);
+                byte[] thumb = snapshot(tasks.manager(), previous);
                 if (thumb != null) { result.putInt("snapshotIndex", active); result.putByteArray("snapshot", thumb); }
             }
             Root target = match(roots, targets[index]);
@@ -66,13 +66,13 @@ final class StageEngine {
                         "-n", targets[index], "-f", "0x10000000");
                 if (!launch.ok()) throw new IllegalStateException(launch.describe());
                 for (int attempt = 0; attempt < 8; attempt++) {
-                    roots = roots(manager, user); target = match(roots, targets[index]);
+                    roots = roots(tasks, user); target = match(roots, targets[index]);
                     if (target != null) break;
                     SystemClock.sleep(100);
                 }
                 if (target == null) throw new IllegalStateException("应用任务尚未就绪，或属于共享任务组。");
             }
-            roots = roots(manager, user);
+            roots = roots(tasks, user);
             target = revalidate(roots, target); backdrop = revalidate(roots, backdrop);
             if (target == null || backdrop == null) throw new IllegalStateException("任务已变化，请重试。");
             if (!Arrays.equals(requestedBounds, bounds)) { prepared.clear(); requestedBounds = bounds.clone(); }
@@ -96,7 +96,7 @@ final class StageEngine {
                 if (!resize.ok()) throw new IllegalStateException(resize.describe());
                 SystemClock.sleep(200);
             }
-            roots = roots(manager, user);
+            roots = roots(tasks, user);
             target = revalidate(roots, target); backdrop = revalidate(roots, backdrop);
             if (target == null || backdrop == null) throw new IllegalStateException("应用任务已关闭，请重试。");
             Transaction show = new Transaction();
@@ -116,11 +116,12 @@ final class StageEngine {
                             android.os.Handler.class, Class.forName("android.app.ActivityOptions$OnAnimationStartedListener"),
                             Class.forName("android.app.ActivityOptions$OnAnimationFinishedListener"))
                     .invoke(null, context.createPackageContext("com.android.shell", 0), 0, 0, null, null, null);
+            Object manager = tasks.manager();
             manager.getClass().getMethod("startActivityFromRecents", int.class, Bundle.class)
                     .invoke(manager, target.id, options.toBundle());
             Root actual = null;
             for (int attempt = 0; attempt < 10; attempt++) {
-                actual = revalidate(roots(manager, user), target);
+                actual = revalidate(roots(tasks, user), target);
                 if (actual != null && actual.mode == 5 && actual.visible) break;
                 SystemClock.sleep(50);
             }
@@ -192,7 +193,7 @@ final class StageEngine {
             transitionScale.restore();
             if (visited == null) return "工作台已退出。";
             // roots() rechecks the recorded user, default display, isolated task and full component.
-            List<Root> roots = roots(manager(), user);
+            List<Root> roots = roots(LiveTaskCompat.connect(), user);
             Transaction transaction = new Transaction();
             for (Root known : visited) {
                 Root actual = revalidate(roots, known);
@@ -249,28 +250,15 @@ final class StageEngine {
             throw new SecurityException("请先完成无线或 USB 激活。");
     }
 
-    private static Object manager() throws ReflectiveOperationException {
-        return Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
-    }
-
-    private static List<Root> roots(Object manager, int user) throws ReflectiveOperationException {
-        List<?> infos = (List<?>) manager.getClass().getMethod("getAllRootTaskInfos").invoke(manager);
+    private static List<Root> roots(LiveTaskCompat tasks, int user) throws ReflectiveOperationException {
         List<Root> result = new ArrayList<>();
-        for (Object info : infos) {
-            Class<?> type = info.getClass();
-            int id = type.getField("taskId").getInt(info);
-            Object config = type.getField("configuration").get(info);
-            Object window = config.getClass().getField("windowConfiguration").get(config);
-            int mode = (int) window.getClass().getMethod("getWindowingMode").invoke(window);
-            if (!StageGeometry.isolated(id, id, type.getField("displayId").getInt(info),
-                    type.getField("userId").getInt(info), user,
-                    (int) window.getClass().getMethod("getActivityType").invoke(window), mode,
-                    (int[]) type.getField("childTaskIds").get(info))) continue;
-            ComponentName component = (ComponentName) type.getField("baseActivity").get(info);
-            Object token = type.getField("token").get(info);
-            if (component != null && token != null)
-                result.add(new Root(id, component, token, mode, type.getField("visible").getBoolean(info),
-                        new Rect((Rect) window.getClass().getMethod("getBounds").invoke(window))));
+        for (LiveTaskCompat.Root info : tasks.roots()) {
+            if (info.displayId != 0 || info.userId != user || info.baseActivity == null || info.token == null)
+                continue;
+            int mode = info.windowingMode();
+            if (!StageGeometry.isolated(info.id, info.id, info.displayId, info.userId, user,
+                    info.activityType(), mode, info.children())) continue;
+            result.add(new Root(info.id, info.baseActivity, info.token, mode, info.visible, info.bounds()));
         }
         return result;
     }

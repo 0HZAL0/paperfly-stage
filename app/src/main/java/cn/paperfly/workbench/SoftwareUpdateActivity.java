@@ -23,6 +23,7 @@ public final class SoftwareUpdateActivity extends Activity {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private UpdateClient client;
+    private final boolean github=UpdateClient.usesGitHub();
     private UpdateRelease release;
     private File downloaded;
     private LinearLayout box;
@@ -42,11 +43,21 @@ public final class SoftwareUpdateActivity extends Activity {
         box.addView(WorkbenchUi.text(this,"软件更新",28,INK));space(10);
         box.addView(WorkbenchUi.text(this,"开放工作台 · 当前版本 "+BuildConfig.VERSION_NAME,14,MUTED));space(28);
         title=WorkbenchUi.text(this,"正在检查更新…",20,INK);box.addView(title);space(10);
-        detail=WorkbenchUi.text(this,"连接 NAS 更新中心",14,MUTED);detail.setLineSpacing(dp(3),1);box.addView(detail);space(16);
-        notes=WorkbenchUi.text(this,"",15,INK);notes.setLineSpacing(dp(4),1);box.addView(notes);space(18);
+        detail=WorkbenchUi.text(this,checkingSource(),14,MUTED);detail.setLineSpacing(dp(3),1);box.addView(detail);space(16);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);progress.setVisibility(View.GONE);box.addView(progress,new LinearLayout.LayoutParams(-1,dp(6)));space(20);
         action=button("检查更新",true);box.addView(action,new LinearLayout.LayoutParams(-1,dp(52)));space(16);
-        box.addView(WorkbenchUi.text(this,"连接到 NAS 所在网络即可更新。更新后按提示重新激活，应用组合和工作台设置会保留。",12,MUTED));
+        String hint=github?"更新后按提示重新激活，应用组合和工作台设置会保留。"
+                :"连接到 NAS 所在网络即可更新。更新后按提示重新激活，应用组合和工作台设置会保留。";
+        box.addView(WorkbenchUi.text(this,hint,12,MUTED));
+        if(github){
+            space(16);
+            Button releases=button("查看 GitHub 发布页",false);
+            releases.setOnClickListener(v->openGitHub());
+            box.addView(releases,new LinearLayout.LayoutParams(-1,dp(48)));
+        }
+        notes=WorkbenchUi.text(this,"",15,INK);
+        notes.setLineSpacing(dp(4),1);notes.setPadding(0,dp(20),0,0);notes.setVisibility(View.GONE);
+        box.addView(notes);
         setContentView(scroll);fit();check();
     }
     private void fit(){android.view.ViewGroup.LayoutParams lp=box.getLayoutParams();lp.width=Math.max(dp(240),Math.min(dp(660),getWindowManager().getCurrentWindowMetrics().getBounds().width()-dp(40)));box.setLayoutParams(lp);}
@@ -56,13 +67,20 @@ public final class SoftwareUpdateActivity extends Activity {
     private void space(int size){WorkbenchUi.space(box,size);}
     private void idle(String label,Runnable next){busy=false;action.setEnabled(true);action.setText(label);action.setOnClickListener(v->next.run());progress.setVisibility(View.GONE);}
     private void working(String message){busy=true;title.setText(message);action.setEnabled(false);progress.setVisibility(View.VISIBLE);progress.setIndeterminate(true);}
+    private String checkingSource(){return github?"连接 GitHub Releases":"连接 NAS 更新中心";}
+    private void openGitHub(){
+        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(UpdateClient.GITHUB_RELEASE_PAGE)));}
+        catch(android.content.ActivityNotFoundException error){
+            Toast.makeText(this,"请使用浏览器打开项目发布页",Toast.LENGTH_LONG).show();
+        }
+    }
     private void check(){
-        if(busy||closed)return;release=null;downloaded=null;notes.setText("");working("正在检查更新…");detail.setText("连接 NAS 更新中心");
+        if(busy||closed)return;release=null;downloaded=null;notes.setText("");notes.setVisibility(View.GONE);working("正在检查更新…");detail.setText(checkingSource());
         worker.execute(()->{
             try{UpdateRelease found=client.check();main.post(()->{
                 if(closed)return;release=found;
                 if(found==null){title.setText("已是最新版本");detail.setText("当前版本 "+BuildConfig.VERSION_NAME);idle("重新检查",this::check);}
-                else{title.setText("发现新版本 "+found.version);detail.setText(String.format(java.util.Locale.CHINA,"安装包 %.1f MB",found.size/1048576d));notes.setText(found.notes);idle("下载并安装",this::download);}
+                else{title.setText("发现新版本 "+found.version);detail.setText(String.format(java.util.Locale.CHINA,"安装包 %.1f MB",found.size/1048576d));notes.setText(found.notes);notes.setVisibility(found.notes.isEmpty()?View.GONE:View.VISIBLE);idle("下载并安装",this::download);}
             });}catch(Exception error){error("暂时无法检查更新",error,this::check);}
         });
     }
@@ -100,7 +118,10 @@ public final class SoftwareUpdateActivity extends Activity {
     }
     private void error(String heading,Exception error,Runnable retry){
         main.post(()->{if(closed)return;title.setText(heading);
-            String message=error instanceof java.net.ConnectException||error instanceof java.net.SocketTimeoutException||error instanceof java.net.UnknownHostException?"无法连接 NAS，请确认平板与 NAS 在同一网络后重试。":error.getMessage();
+            boolean network=error instanceof java.net.ConnectException||error instanceof java.net.SocketTimeoutException
+                    ||error instanceof java.net.UnknownHostException||error instanceof javax.net.ssl.SSLException;
+            String message=error.getMessage();
+            if(network)message=github?"无法连接 GitHub，请检查网络后重试。":"无法连接 NAS，请确认设备与 NAS 在同一网络后重试。";
             detail.setText(message==null?"请稍后重试。":message);idle("重试",retry);
         });
     }

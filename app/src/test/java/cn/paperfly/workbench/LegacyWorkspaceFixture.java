@@ -3,7 +3,9 @@ import org.json.*;
 /** Build genuine legacy fields, rather than just changing a new document's version number. */
 public final class LegacyWorkspaceFixture {
  public static JSONObject downgrade(JSONObject root,int version)throws Exception{
-  root.put("schemaVersion",version);convert(root.getJSONObject("current"),version);JSONArray saved=root.getJSONArray("saved");for(int i=0;i<saved.length();i++)convert(saved.getJSONObject(i),version);return root;
+  root.put("schemaVersion",version);
+  if(version<11)root.remove("portraitChoices");
+  convert(root.getJSONObject("current"),version);JSONArray saved=root.getJSONArray("saved");for(int i=0;i<saved.length();i++)convert(saved.getJSONObject(i),version);return root;
  }
  private static void convert(JSONObject definition,int version)throws Exception{
   if(version<9){JSONObject style=definition.getJSONObject("style");style.put("compactCards",style.getInt("cardMode")==1);style.remove("cardMode");}

@@ -10,13 +10,14 @@ import java.util.concurrent.Executor;
 @SuppressLint({"PrivateApi", "BlockedPrivateApi"})
 final class LiveCanvasArea {
     static final int BUFFER_EDGE = 1920;
+    static final int MAX_BUFFER_EDGE = 3200;
     private final Object organizer, token;
     private final Class<?> organizerType, transactionType, tokenType;
-    private final int displayId;
+    private final int displayId,bufferEdge;
     private boolean attached;
 
-    private LiveCanvasArea(int displayId) throws Exception {
-        this.displayId = displayId;
+    private LiveCanvasArea(int displayId,int bufferEdge) throws Exception {
+        this.displayId = displayId;this.bufferEdge=bufferEdge;
         organizerType = Class.forName("android.window.DisplayAreaOrganizer");
         transactionType = Class.forName("android.window.WindowContainerTransaction");
         tokenType = Class.forName("android.window.WindowContainerToken");
@@ -39,21 +40,26 @@ final class LiveCanvasArea {
     }
 
     static LiveCanvasArea create(int displayId, int width, int height, int density) {
+        return create(displayId,width,height,density,BUFFER_EDGE);
+    }
+    static LiveCanvasArea create(int displayId, int width, int height, int density,int bufferEdge) {
         LiveCanvasArea area = null;
         try {
-            if (android.os.Build.VERSION.SDK_INT < 31 || width > BUFFER_EDGE || height > BUFFER_EDGE) return null;
-            area = new LiveCanvasArea(displayId);
+            if (android.os.Build.VERSION.SDK_INT < 31 || bufferEdge<BUFFER_EDGE||bufferEdge>MAX_BUFFER_EDGE
+                    || width > bufferEdge || height > bufferEdge) return null;
+            area = new LiveCanvasArea(displayId,bufferEdge);
             area.resize(width, height, density);
             return area;
         } catch (Exception | LinkageError error) {
             if (area != null) area.close(); // No app has been attached yet.
-            Log.w("WorkbenchLive", "Stable canvas unavailable; using display resize", error);
+            Log.w("WorkbenchLive", "Stable canvas unavailable", error);
             return null;
         }
     }
 
+    int bufferEdge(){return bufferEdge;}
     long resize(int width, int height, int density) throws Exception {
-        if (width < 320 || height < 320 || width > BUFFER_EDGE || height > BUFFER_EDGE
+        if (width < 320 || height < 320 || width > bufferEdge || height > bufferEdge
                 || density < 100 || density > 640) throw new IllegalArgumentException("画布尺寸无效");
         Object transaction = transactionType.getConstructor().newInstance();
         transactionType.getMethod("setBounds", tokenType, Rect.class)

@@ -27,7 +27,8 @@ public final class AdbEndpointCatalogTest {
         String other=AdbEndpointCatalog.key("_adb-tls-connect._tcp.","adb-HA2HEFTM-qKwfb0");
         catalog.update(other,catalog.found(other),40123,true);
         assertEquals(0,AdbEndpointCatalog.nextPort(catalog.connections(),"adb-device",java.util.Collections.emptySet()));
-        catalog.update(connect,catalog.found(connect),35863,true);
+        boolean accepted = AdbEndpointIdentity.local(true, "device", 36, "device", "36.1");
+        catalog.update(connect,catalog.found(connect),35863,accepted);
         assertEquals(35863,AdbEndpointCatalog.nextPort(catalog.connections(),"ADB-DEVICE",java.util.Collections.emptySet()));
         assertEquals(0,AdbEndpointCatalog.nextPort(catalog.connections(),"adb-device",java.util.Collections.singleton(35863)));
         assertEquals(40123,AdbEndpointCatalog.nextPort(catalog.connections(),null,java.util.Collections.emptySet()));

@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -19,16 +20,13 @@ final class RecentTaskAccess {
     private final int ownerUser;
     RecentTaskAccess(Context context,int ownerUid){this.context=context;ownerUser=ownerUid/100000;}
 
-    private Object manager()throws Exception{
-        return Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
-    }
     private void checkUser()throws Exception{
         int current=(Integer)ActivityManager.class.getMethod("getCurrentUser").invoke(null);
         if(current!=ownerUser)throw new SecurityException("当前用户已改变，请重新打开工作台");
     }
     @SuppressWarnings("unchecked")
     private List<ActivityManager.RecentTaskInfo> tasks()throws Exception{
-        checkUser();Object manager=manager();
+        checkUser();Object manager=LiveTaskCompat.connect().manager();
         Object slice=manager.getClass().getMethod("getRecentTasks",int.class,int.class,int.class).invoke(manager,48,0,ownerUser);
         return (List<ActivityManager.RecentTaskInfo>)slice.getClass().getMethod("getList").invoke(slice);
     }
@@ -43,15 +41,14 @@ final class RecentTaskAccess {
         Bundle result=new Bundle();ArrayList<String> components=new ArrayList<>();
         try{
             HashSet<String> packages=new HashSet<>();
+            PackageManager packageManager=context.getPackageManager();
             for(ActivityManager.RecentTaskInfo task:tasks()){
                 if(!eligible(task))continue;
                 String pkg=task.baseActivity.getPackageName();if(!packages.add(pkg))continue;
-                Intent launch=context.getPackageManager().getLaunchIntentForPackage(pkg);
+                Intent launch=packageManager.getLaunchIntentForPackage(pkg);
                 if(launch==null||launch.getComponent()==null)continue;
-                try{
-                    ActivityInfo info=context.getPackageManager().getActivityInfo(launch.getComponent(),0);
-                    if(info.exported&&info.enabled&&info.applicationInfo.enabled)components.add(launch.getComponent().flattenToString());
-                }catch(PackageManager.NameNotFoundException ignored){/* Removed between task lookup and package lookup. */}
+                ActivityInfo entry=AppLaunchEntries.find(packageManager,launch.getComponent());
+                if(entry!=null&&pkg.equals(entry.packageName))components.add(AppLaunchEntries.component(entry).flattenToString());
             }
             result.putBoolean("success",true);result.putStringArrayList("components",components);
         }catch(Exception|LinkageError error){result.putString("detail","无法读取最近应用，请重试或继续上次工作台");}
@@ -67,50 +64,98 @@ final class RecentTaskAccess {
             candidate=task;break;
         }
         if(candidate==null)return -1;
-        Object manager=manager();
+        LiveTaskCompat tasks = LiveTaskCompat.connect();
         final int id=candidate.taskId;
-        Object standalone=standalone(manager,component,id);
+        LiveTaskCompat.Root standalone=standalone(tasks,component,id);
         if(standalone==null)throw new IllegalStateException("请先退出该应用的系统分屏或小窗，再加入工作台");
+        return restoreOnDisplay(tasks, component, standalone, display, area, false, false);
+    }
+
+    /** Reclaim only the same isolated root that the engine last verified on this display. */
+    boolean restoreMovedTask(ComponentName component, int taskId, Object token, int display,
+                             LiveCanvasArea area, boolean remainHidden) throws Exception {
+        if (taskId < 0 || token == null) return false;
+        LiveTaskCompat tasks = LiveTaskCompat.connect();
+        LiveTaskCompat.Root source = standalone(tasks, component, taskId);
+        if (source == null || !token.equals(source.token) || !tasks.rootsOnDisplay(display).isEmpty())
+            return false;
+        restoreOnDisplay(tasks, component, source, display, area, true, remainHidden);
+        return true;
+    }
+
+    private int restoreOnDisplay(LiveTaskCompat tasks, ComponentName component, LiveTaskCompat.Root source,
+                                 int display, LiveCanvasArea area, boolean requireEmpty, boolean remainHidden)
+            throws Exception {
         // Keep the stopped task invisible through intermediate display configurations.
         // Only the final target configuration should be delivered when it becomes visible.
         checkUser();
-        Object token=standalone.getClass().getField("token").get(standalone);
+        int id = source.id;
+        Object token=source.token;
         if(token==null)throw new IllegalStateException("后台任务令牌不可用");
-        Class<?> tokenType=Class.forName("android.window.WindowContainerToken");
-        Class<?> transactionType=Class.forName("android.window.WindowContainerTransaction");
-        Object organizer=Class.forName("android.window.WindowOrganizer").getConstructor().newInstance();
+        LiveTaskTransaction transactions = new LiveTaskTransaction();
+        boolean moveThroughDisplay=area==null||LiveCanvasPolicy.lenovoY700Gen4OnApi36(
+                Build.MANUFACTURER,Build.DEVICE,Build.VERSION.SDK_INT);
         TaskRestore.run(new TaskRestore.Backend(){
+            private boolean moved;
+
             @Override public void hide()throws Exception{visibility(true);}
             @Override public void move()throws Exception{
-                checkUser();Object fresh=standalone(manager,component,id);
-                if(fresh==null||!token.equals(fresh.getClass().getField("token").get(fresh)))
+                checkUser();LiveTaskCompat.Root fresh=standalone(tasks,component,id);
+                if(fresh==null||!token.equals(fresh.token))
                     throw new IllegalStateException("接续前后台任务已变化");
-                if(area!=null)area.attach(token);
-                else manager.getClass().getMethod("moveRootTaskToDisplay",int.class,int.class).invoke(manager,id,display);
+                if (requireEmpty && !tasks.rootsOnDisplay(display).isEmpty())
+                    throw new IllegalStateException("接续前目标显示器已包含任务");
+                if(moveThroughDisplay){
+                    // Let WindowManager perform the cross-display move before attaching the
+                    // root to our area, so ZUXOS can update its per-display window decorations.
+                    tasks.moveRootToDisplay(fresh,display);
+                    if(area!=null){
+                        boolean arrived=false;
+                        for(LiveTaskCompat.Root root:tasks.rootsOnDisplay(display)){
+                            if(root.id==id&&root.userId==ownerUser&&token.equals(root.token)
+                                    &&root.baseActivity!=null&&component.getPackageName().equals(root.baseActivity.getPackageName())){
+                                arrived=true;
+                                break;
+                            }
+                        }
+                        if(!arrived)throw new IllegalStateException("移动后无法核实后台任务");
+                        area.attach(token);
+                    }
+                }else area.attach(token);
+                moved = true;
             }
-            @Override public void show()throws Exception{visibility(false);}
+            @Override public void show()throws Exception{
+                if (!moved || !remainHidden) visibility(false);
+            }
             private void visibility(boolean hidden)throws Exception{
-                Object transaction=transactionType.getConstructor().newInstance();
-                transactionType.getMethod("setHidden",tokenType,boolean.class).invoke(transaction,token,hidden);
-                organizer.getClass().getMethod("applyTransaction",transactionType).invoke(organizer,transaction);
+                Object transaction = transactions.create();
+                transactions.setHidden(transaction, token, hidden);
+                transactions.apply(transaction);
             }
         });
-        android.util.Log.i("WorkbenchLive","RESTORE task="+candidate.taskId+" display="+display+" direct=true hidden=true");
-        return candidate.taskId;
+        android.util.Log.i("WorkbenchLive","RESTORE task="+id+" display="+display+" direct="+!moveThroughDisplay+" hidden=true");
+        return id;
     }
-    private Object standalone(Object manager,ComponentName component,int id)throws Exception{
-        Object standalone=null;
-        List<?> roots=(List<?>)manager.getClass().getMethod("getAllRootTaskInfos").invoke(manager);
-        for(Object root:roots){
-            ComponentName base=(ComponentName)root.getClass().getField("baseActivity").get(root);
-            Object configuration=root.getClass().getField("configuration").get(root);
-            Object window=configuration.getClass().getField("windowConfiguration").get(configuration);
-            int type=(Integer)window.getClass().getMethod("getActivityType").invoke(window);
-            int mode=(Integer)window.getClass().getMethod("getWindowingMode").invoke(window);
-            int[] children=(int[])root.getClass().getField("childTaskIds").get(root);
-            if(TaskTransactionBridge.isIsolatedTarget(number(root,"taskId"),id,number(root,"displayId"),
-                    number(root,"userId"),ownerUser,type,mode,children)
-                    &&base!=null&&component.getPackageName().equals(base.getPackageName()))standalone=root;
+    /** The engine passes the resumed task's token after checking its destination and owner. */
+    void restoreFocusability(Object token) throws Exception {
+        checkUser();
+        if (token == null) throw new IllegalStateException("接续任务令牌不可用");
+        LiveTaskTransaction transactions = new LiveTaskTransaction();
+        Object transaction = transactions.create();
+        transactions.setFocusableIfSupported(transaction, token, true);
+        transactions.apply(transaction);
+    }
+
+    private LiveTaskCompat.Root standalone(LiveTaskCompat tasks, ComponentName component, int id)
+            throws ReflectiveOperationException {
+        LiveTaskCompat.Root standalone = null;
+        for (LiveTaskCompat.Root root : tasks.roots()) {
+            if (root.id != id) continue;
+            if (standalone != null || !TaskTransactionBridge.isIsolatedTarget(root.id, id, root.displayId,
+                    root.userId, ownerUser, root.activityType(), root.windowingMode(), root.children())
+                    || root.baseActivity == null || !component.getPackageName().equals(root.baseActivity.getPackageName()))
+                return null;
+            standalone = root;
         }
         return standalone;
     }

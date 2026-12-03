@@ -14,12 +14,14 @@ for path in sorted(root.rglob('*.java')):
     rel = path.relative_to(root)
     imports = re.findall(r'^import\s+([\w.]+);', path.read_text(), re.MULTILINE)
     for dependency in imports:
+        if dependency.startswith('rikka.shizuku.') and rel.parts[0] != 'activation':
+            errors.append(f'{rel}: Shizuku SDK is only allowed in activation/')
         if rel.parts[0] == 'model':
             allowed = dependency.startswith(('java.', 'cn.paperfly.workbench.model.'))
         elif rel.parts[0] == 'data':
             allowed = dependency.startswith(('java.', 'org.json.', 'cn.paperfly.workbench.model.',
                                               'cn.paperfly.workbench.data.')) or dependency in android_storage
-        elif path.name in {'StageLayout.java', 'StagePresentation.java', 'CardSession.java', 'PaneLayout.java', 'WindowLoadQueue.java', 'WindowCanvasPolicy.java', 'TaskHandoff.java', 'TaskRestore.java', 'EntryRoute.java', 'AdbEndpointIdentity.java', 'AdbEndpointCatalog.java', 'AdbPrerequisites.java', 'DockModel.java', 'MultitouchGesture.java'}:
+        elif path.name in {'StageLayout.java', 'StagePresentation.java', 'CardSession.java', 'PaneLayout.java', 'WindowLoadQueue.java', 'WindowCanvasPolicy.java', 'TaskHandoff.java', 'TaskRestore.java', 'EntryRoute.java', 'AdbEndpointIdentity.java', 'AdbEndpointCatalog.java', 'AdbPrerequisites.java', 'RootActivationPolicy.java', 'DockModel.java', 'MultitouchGesture.java', 'BridgeSource.java', 'ShizukuAccess.java'}:
             allowed = dependency.startswith(('java.', 'cn.paperfly.workbench.model.'))
         else:
             continue

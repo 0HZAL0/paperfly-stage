@@ -2,7 +2,7 @@ package cn.paperfly.workbench;
 
 import java.util.ArrayDeque;
 
-/** Associates new canvas geometry with the first composed frame after its WM transaction. */
+/** Waits for a consumed frame at or after the timestamp reported by the resize path. */
 final class CanvasCommitQueue {
     private static final class Commit {
         final CanvasSize size;

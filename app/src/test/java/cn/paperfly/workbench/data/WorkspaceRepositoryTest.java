@@ -182,6 +182,99 @@ public class WorkspaceRepositoryTest {
         assertEquals(original,disk.document);assertEquals(0,disk.writes);
     }
 
+    @Test public void schemaTenMigrationAddsUndecidedPortraitChoicesAndKeepsRecipes() throws Exception {
+        Disk disk = new Disk();
+        WorkspaceDefinition current = codec.migrateLegacy(disk.legacy).current;
+        WorkspaceDefinition saved = current.named("preset", "原来的组合");
+        JSONObject old = new JSONObject(codec.encode(new WorkspaceLibrary(current, Collections.singletonList(saved))));
+        cn.paperfly.workbench.LegacyWorkspaceFixture.downgrade(old, 10);
+        disk.document = old.toString();
+        String source = disk.document;
+        WorkspaceRepository repo = new WorkspaceRepository(disk);
+
+        disk.fail = true;
+        assertThrows(IOException.class, repo::load);
+        assertEquals(source, disk.document);
+
+        disk.fail = false;
+        assertTrue(repo.load().portraitChoices.isEmpty());
+        JSONObject migrated = new JSONObject(disk.document);
+        assertEquals(11, migrated.getInt("schemaVersion"));
+        assertEquals(0, migrated.getJSONObject("portraitChoices").length());
+        assertEquals(old.getJSONObject("current").toString(), migrated.getJSONObject("current").toString());
+        assertEquals(old.getJSONArray("saved").toString(), migrated.getJSONArray("saved").toString());
+        assertEquals(1, disk.writes);
+    }
+
+    @Test public void portraitChoicesAreGlobalAcrossDraftAndRecipeWrites() throws Exception {
+        Disk disk = new Disk();
+        WorkspaceRepository repo = new WorkspaceRepository(disk);
+        WorkspaceDefinition current = repo.load().current;
+        WorkspaceDefinition saved = repo.saveAs(current, "组合");
+        WorkspaceLibrary chosen = repo.setPortraitChoice("org.example.reader", WorkspaceLibrary.PortraitChoice.PORTRAIT);
+        repo.setPortraitChoice("org.example.video", WorkspaceLibrary.PortraitChoice.FOLLOW);
+        assertSame(current, chosen.current);
+        assertSame(saved, chosen.saved.get(0));
+
+        WorkspaceDraft draft = new WorkspaceDraft(current);
+        draft.remove("a/.Main");
+        repo.saveCurrent(draft.snapshot());
+        repo.rename(saved.id, "新名称");
+        repo.overwrite(saved.id, draft.snapshot());
+        repo.activate(saved.id);
+        repo.delete(saved.id);
+
+        WorkspaceLibrary reopened = new WorkspaceRepository(disk).load();
+        assertEquals(2, reopened.portraitChoices.size());
+        assertEquals(WorkspaceLibrary.PortraitChoice.PORTRAIT, reopened.portraitChoices.get("org.example.reader"));
+        assertEquals(WorkspaceLibrary.PortraitChoice.FOLLOW, reopened.portraitChoices.get("org.example.video"));
+        assertNull(reopened.portraitChoices.get("org.example.other"));
+        assertTrue(reopened.saved.isEmpty());
+    }
+
+    @Test public void failedPortraitChoiceWriteRetainsSavedChoiceAndCanBeRetried() throws Exception {
+        Disk disk = new Disk();
+        WorkspaceRepository repo = new WorkspaceRepository(disk);
+        WorkspaceLibrary before = repo.setPortraitChoice("org.example.reader", WorkspaceLibrary.PortraitChoice.PORTRAIT);
+        String source = disk.document;
+
+        disk.fail = true;
+        assertThrows(IOException.class,
+                () -> repo.setPortraitChoice("org.example.reader", WorkspaceLibrary.PortraitChoice.FOLLOW));
+        assertEquals(source, disk.document);
+        assertSame(before, repo.load());
+
+        disk.fail = false;
+        repo.setPortraitChoice("org.example.reader", WorkspaceLibrary.PortraitChoice.FOLLOW);
+        assertEquals(WorkspaceLibrary.PortraitChoice.FOLLOW,
+                new WorkspaceRepository(disk).load().portraitChoices.get("org.example.reader"));
+        repo.setPortraitChoice("org.example.reader", null);
+        int writes = disk.writes;
+        assertTrue(repo.setPortraitChoice("org.example.reader", null).portraitChoices.isEmpty());
+        assertEquals(writes, disk.writes);
+        assertTrue(new WorkspaceRepository(disk).load().portraitChoices.isEmpty());
+    }
+
+    @Test public void invalidPortraitChoicesKeepTheOriginalConfiguration() throws Exception {
+        String valid = codec.encode(codec.migrateLegacy("[]"));
+        JSONObject missing = new JSONObject(valid);
+        missing.remove("portraitChoices");
+        for (String malformed : Arrays.asList(
+                missing.toString(),
+                new JSONObject(valid).put("portraitChoices", "PORTRAIT").toString(),
+                new JSONObject(valid).put("portraitChoices", new JSONObject().put("org.example.reader", 1)).toString(),
+                new JSONObject(valid).put("portraitChoices", new JSONObject().put("org.example.reader", "UNKNOWN")).toString(),
+                new JSONObject(valid).put("portraitChoices", new JSONObject().put("a/.Main", "FOLLOW")).toString())) {
+            Disk disk = new Disk();
+            disk.document = malformed;
+            WorkspaceRepository repo = new WorkspaceRepository(disk);
+            assertThrows(IOException.class,
+                    () -> repo.setPortraitChoice("org.example.valid", WorkspaceLibrary.PortraitChoice.FOLLOW));
+            assertEquals(malformed, disk.document);
+            assertEquals(0, disk.writes);
+        }
+    }
+
     private WorkspaceStyle withCardMode(WorkspaceStyle value,int mode){
         return new WorkspaceStyle(value.backgroundStart,value.backgroundMiddle,value.backgroundEnd,value.portraitRailDp,value.landscapeRailDp,
                 value.maxRailFraction,value.railRight,mode,value.primaryScale,value.backgroundUri,value.aspectRatio,value.wallpaperBackground);

@@ -4,7 +4,7 @@ import org.json.JSONObject;
 import java.net.URI;
 import static org.junit.Assert.*;
 public class UpdateReleaseTest {
-    private static final URI ORIGIN=URI.create("http://updates.example.test:8787");
+    private static final URI ORIGIN=URI.create("http://192.0.2.53:8787");
     private JSONObject valid()throws Exception{return new JSONObject().put("schemaVersion",1).put("appId","open-workbench").put("channel","stable").put("versionCode",35).put("version","0.15.0").put("notes","更新说明").put("artifact",new JSONObject().put("platform","android").put("arch","universal").put("kind","apk").put("contentType","application/vnd.android.package-archive").put("size",20).put("sha256","a".repeat(64)).put("url",ORIGIN+"/api/v1/artifacts/id/app.apk"));}
     private UpdateRelease parse(JSONObject value)throws Exception{return UpdateRelease.parse(value.toString(),ORIGIN,34);}
     @Test public void acceptsExactContractAndPreservesNotes()throws Exception{UpdateRelease r=parse(valid());assertEquals(35,r.versionCode);assertEquals("更新说明",r.notes);assertEquals(20,r.size);}
@@ -16,7 +16,7 @@ public class UpdateReleaseTest {
         for(Object code:new Object[]{34,33,-1,35.5,2147483648L}){JSONObject v=valid().put("versionCode",code);assertThrows(Exception.class,()->parse(v));}
     }
     @Test public void rejectsOffOriginCredentialsRedirectPathsAndWrongScheme()throws Exception{
-        for(String url:new String[]{"http://other.local:8787/api/v1/artifacts/id/app.apk","http://updates.example.test/api/v1/artifacts/id/app.apk","https://updates.example.test:8787/api/v1/artifacts/id/app.apk","http://user@updates.example.test:8787/api/v1/artifacts/id/app.apk","http://updates.example.test:8787/api/v1/artifacts/../admin","file:///tmp/app.apk","/api/v1/artifacts/id/app.apk"}){
+        for(String url:new String[]{"http://other.local:8787/api/v1/artifacts/id/app.apk","http://192.0.2.53/api/v1/artifacts/id/app.apk","https://192.0.2.53:8787/api/v1/artifacts/id/app.apk","http://user@192.0.2.53:8787/api/v1/artifacts/id/app.apk","http://192.0.2.53:8787/api/v1/artifacts/../admin","file:///tmp/app.apk","/api/v1/artifacts/id/app.apk"}){
             JSONObject v=valid();v.getJSONObject("artifact").put("url",url);assertThrows(Exception.class,()->parse(v));
         }
     }

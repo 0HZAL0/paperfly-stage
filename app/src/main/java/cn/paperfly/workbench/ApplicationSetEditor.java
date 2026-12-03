@@ -2,6 +2,8 @@ package cn.paperfly.workbench;
 
 import android.app.*;
 import android.content.ComponentName;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.widget.*;
 import cn.paperfly.workbench.data.WorkspacePersistence;
 import cn.paperfly.workbench.model.*;
@@ -25,8 +27,11 @@ final class ApplicationSetEditor {
         AppPanel panel=new AppPanel(activity,new AppPanel.Host(){
             public List<AppPanel.Item> selected(){
                 List<AppPanel.Item> result=new ArrayList<>();String[] apps=selection.components();
+                PackageManager packages=activity.getPackageManager();
                 for(int i=0;i<apps.length;i++){
-                    String component=apps[i],label=component;try{label=activity.getPackageManager().getActivityInfo(ComponentName.unflattenFromString(component),0).loadLabel(activity.getPackageManager()).toString();}catch(Exception ignored){}
+                    String component=apps[i];
+                    ActivityInfo entry=AppLaunchEntries.find(packages,ComponentName.unflattenFromString(component));
+                    String label=entry==null?component:AppLaunchEntries.label(packages,entry);
                     Integer id=ids.get(component);if(id==null){id=nextId++;ids.put(component,id);}
                     result.add(new AppPanel.Item(id,component,label,i==0,true,false,i,apps.length));
                 }return result;

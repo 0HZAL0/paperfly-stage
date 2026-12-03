@@ -15,6 +15,10 @@ Additional contributions by the LibADB Android maintainers.
 Bouncy Castle 1.84 (bcprov, bcutil, bctls, bcpkix)
 https://www.bouncycastle.org/licence.html
 
+Shizuku API and Provider 13.1.5
+https://github.com/RikkaApps/Shizuku-API
+MIT License. Copyright (c) 2021 RikkaW. See licenses/Shizuku-MIT.txt.
+
 Apache-2.0
 
 Valid-License-Identifier: Apache-2.0
