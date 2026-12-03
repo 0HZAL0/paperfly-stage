@@ -79,22 +79,17 @@ final class LiveWindowEngine {
             host = hostTask;
             Map<Integer,Integer> priorTasks=new java.util.HashMap<>();
             if(additional)for(Object task:roots())if(windows.containsKey(displayOf(task)))priorTasks.put(taskId(task),displayOf(task));
-            int flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC | DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
-                    | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
-                    | flag("VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH") | flag("VIRTUAL_DISPLAY_FLAG_TRUSTED")
-                    | flag("VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP") | flag("VIRTUAL_DISPLAY_FLAG_OWN_FOCUS");
-            // Independent focus can strand the IME client on a card that is no longer selected.
-            flags=LiveFocusPolicy.withSharedFocus(flags,flag("VIRTUAL_DISPLAY_FLAG_OWN_FOCUS"));
+            int baseFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC | DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
+                    | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY;
+            int flags = LiveDisplay.virtualDisplayFlags(DisplayManager.class, baseFlags);
             // No DESTROY_CONTENT_ON_REMOVAL: Android returns tasks to the physical display on release/death.
             DisplayManager dm = context.getSystemService(DisplayManager.class);
             display = LiveDisplay.create(dm, component.getPackageName(), width, height, density, surface, flags);
             if (display == null) throw new IllegalStateException("系统未创建应用显示器");
             int id = display.getDisplay().getDisplayId();
-            android.os.IBinder windowBinder=(android.os.IBinder)Class.forName("android.os.ServiceManager")
-                    .getMethod("getService",String.class).invoke(null,"window");
-            Object wm = Class.forName("android.view.IWindowManager$Stub").getMethod("asInterface",android.os.IBinder.class).invoke(null,windowBinder);
+            Object wm = windowManager();
             // WindowManager lazily creates DisplayContent; establish it before creating our area.
-            wm.getClass().getMethod("setDisplayImePolicy", int.class, int.class).invoke(wm, id, 0);
+            setDisplayImePolicy(wm, id, 0);
             // Some systems cannot reliably host or control IME in a custom TaskDisplayArea.
             // Keep those cases on a legacy display with a complete local IME; other systems
             // retain stable buffers. Shared focus moves the client with the selected card.
@@ -103,7 +98,7 @@ final class LiveWindowEngine {
             // Stable display buffers exceed the clipped app viewport. Let Android place IME
             // on the physical display so every key remains reachable, while input still targets
             // this app. Legacy displays keep their local IME policy. Never change global settings.
-            if(area!=null)wm.getClass().getMethod("setDisplayImePolicy", int.class, int.class).invoke(wm, id, 1);
+            if(area!=null)setDisplayImePolicy(wm, id, 1);
             int resumedTask=additional?-1:recentTasks.resumeOnDisplay(component,id,area);
             if(resumedTask<0){
             WorkbenchService.CommandResult launch = WorkbenchService.run("/system/bin/am", "start", "-W", "--user", "current",
@@ -156,7 +151,27 @@ final class LiveWindowEngine {
         return result;
     }
 
-    private static int flag(String name) throws Exception { return DisplayManager.class.getField(name).getInt(null); }
+    private static Object windowManager() {
+        try {
+            android.os.IBinder windowBinder = (android.os.IBinder) Class.forName("android.os.ServiceManager")
+                    .getMethod("getService", String.class).invoke(null, "window");
+            if (windowBinder == null) return null;
+            return Class.forName("android.view.IWindowManager$Stub")
+                    .getMethod("asInterface", android.os.IBinder.class).invoke(null, windowBinder);
+        } catch (ReflectiveOperationException | SecurityException | LinkageError unavailable) {
+            Log.w("WorkbenchLive", "WindowManager service unavailable", unavailable);
+            return null;
+        }
+    }
+
+    private static void setDisplayImePolicy(Object wm, int displayId, int policy) {
+        if (wm == null) return;
+        try {
+            wm.getClass().getMethod("setDisplayImePolicy", int.class, int.class).invoke(wm, displayId, policy);
+        } catch (ReflectiveOperationException | SecurityException | LinkageError unavailable) {
+            Log.w("WorkbenchLive", "Display IME policy unavailable display=" + displayId + " policy=" + policy, unavailable);
+        }
+    }
 
     private static List<?> roots() throws Exception {
         Object manager=manager();

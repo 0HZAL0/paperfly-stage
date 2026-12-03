@@ -13,6 +13,24 @@ import android.view.Surface;
 final class LiveDisplay {
     private LiveDisplay() {}
 
+    static int optionalFlag(Class<?> owner, String name) {
+        try {
+            return owner.getField(name).getInt(null);
+        } catch (NoSuchFieldException | IllegalAccessException | SecurityException unavailable) {
+            return 0;
+        }
+    }
+
+    static int virtualDisplayFlags(Class<?> displayManagerClass, int baseFlags) {
+        int flags = baseFlags
+                | optionalFlag(displayManagerClass, "VIRTUAL_DISPLAY_FLAG_SUPPORTS_TOUCH")
+                | optionalFlag(displayManagerClass, "VIRTUAL_DISPLAY_FLAG_TRUSTED")
+                | optionalFlag(displayManagerClass, "VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP");
+        // Independent focus can strand the IME client on a card that is no longer selected.
+        return LiveFocusPolicy.withSharedFocus(flags,
+                optionalFlag(displayManagerClass, "VIRTUAL_DISPLAY_FLAG_OWN_FOCUS"));
+    }
+
     static VirtualDisplay create(DisplayManager manager, String packageName, int width, int height,
             int density, Surface surface, int flags) {
         String name = "OpenWorkbench " + packageName;
