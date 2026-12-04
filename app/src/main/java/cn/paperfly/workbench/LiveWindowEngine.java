@@ -33,6 +33,8 @@ final class LiveWindowEngine {
     private boolean stagePresented = true;
     private final RecentTaskAccess recentTasks;
     private final LivePower power;
+    private final LiveInputSync inputSync = new LiveInputSync();
+    private volatile Object cachedWindowManager;
     private static final class Window implements LiveWindowActivity.Window {
         volatile VirtualDisplay display;
         LiveCanvasArea area;
@@ -580,28 +582,40 @@ final class LiveWindowEngine {
             });
         } catch (Exception e) { Log.e("WorkbenchLive", "Key failed", e); return false; }
     }
-    synchronized void focus(int id){
-        if(id!=0&&(!canPresentInput(id)||!windows.get(id).active))return;
-        if(id!=0&&power!=null)power.focus(id);
-        try{
-            LiveTaskCompat tasks = LiveTaskCompat.connect();
-            Window window = windows.get(id);
-            if (id == 0) {
-                boolean hostVisible = false;
-                for (LiveTaskCompat.Root task : tasks.roots())
-                    if (task.id == host && task.displayId == 0 && task.userId == ownerUser && task.visible) hostVisible = true;
-                if (!hostVisible) return;
+    void focus(int id){
+        boolean syncVirtualFocus = false;
+        synchronized (this) {
+            if(id!=0&&(!canPresentInput(id)||!windows.get(id).active))return;
+            if(id!=0&&power!=null)power.focus(id);
+            try{
+                LiveTaskCompat tasks = LiveTaskCompat.connect();
+                Window window = windows.get(id);
+                if (id == 0) {
+                    boolean hostVisible = false;
+                    for (LiveTaskCompat.Root task : tasks.roots())
+                        if (task.id == host && task.displayId == 0 && task.userId == ownerUser && task.visible) hostVisible = true;
+                    if (!hostVisible) return;
+                }
+                focusedDisplay = -1;
+                int expectedUser=window==null?ownerUser:window.user;
+                tasks.focusDisplay(id, host, expectedUser);
+                LiveTaskCompat.Root focused = tasks.focusedRoot();
+                if (focused == null || focused.displayId != id || focused.userId != expectedUser) return;
+                focusedDisplay = id;
+                // Retain confirmed input ownership after a host menu takes focus.
+                if (window != null && focused.token != null) window.inputTokens.add(focused.token);
+                syncVirtualFocus = id != 0;
             }
-            focusedDisplay = -1;
-            int expectedUser=window==null?ownerUser:window.user;
-            tasks.focusDisplay(id, host, expectedUser);
-            LiveTaskCompat.Root focused = tasks.focusedRoot();
-            if (focused == null || focused.displayId != id || focused.userId != expectedUser) return;
-            focusedDisplay = id;
-            // Retain confirmed input ownership after a host menu takes focus.
-            if (window != null && focused.token != null) window.inputTokens.add(focused.token);
+            catch(Exception e){System.err.println("Unable to focus live display "+id);e.printStackTrace();}
         }
-        catch(Exception e){System.err.println("Unable to focus live display "+id);e.printStackTrace();}
+        if (syncVirtualFocus) {
+            Object wm = cachedWindowManager;
+            if (wm == null) {
+                wm = windowManager();
+                if (wm != null) cachedWindowManager = wm;
+            }
+            inputSync.sync(wm);
+        }
     }
     private boolean canPresentInput(int id) {
         Window window = windows.get(id);
