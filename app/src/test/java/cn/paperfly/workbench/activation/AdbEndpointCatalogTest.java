@@ -81,4 +81,20 @@ public final class AdbEndpointCatalogTest {
         catalog.update(connect,token,65536,true);assertArrayEquals(new int[0],catalog.ports(false));
         catalog.update(connect,token,0,true);assertArrayEquals(new int[0],catalog.ports(false));
     }
+    @Test public void authenticatedGuidConnectsEvenWhenTxtIdentityMismatches(){
+        long token=catalog.found(connect);
+        catalog.update(connect,token,39123,true,false);
+        assertEquals(0,AdbEndpointCatalog.nextPort(catalog.connections(),null,java.util.Collections.emptySet()));
+        assertEquals(39123,AdbEndpointCatalog.nextPort(catalog.connections(),"adb-device",java.util.Collections.emptySet()));
+        String renamed=AdbEndpointCatalog.key("_adb-tls-connect._tcp.","adb-device (2)");
+        catalog.update(renamed,catalog.found(renamed),39456,true,true);
+        assertEquals(39456,AdbEndpointCatalog.nextPort(catalog.connections(),"adb-device",java.util.Collections.emptySet()));
+    }
+    @Test public void pairingPrefersMostRecentlyUpdatedServicePort(){
+        String older=AdbEndpointCatalog.key("_adb-tls-pairing._tcp.","adb-old");
+        String newer=AdbEndpointCatalog.key("_adb-tls-pairing._tcp.","adb-new");
+        catalog.update(older,catalog.found(older),35111,true,true);
+        catalog.update(newer,catalog.found(newer),35222,true,true);
+        assertArrayEquals(new int[]{35222,35111},catalog.ports(true));
+    }
 }

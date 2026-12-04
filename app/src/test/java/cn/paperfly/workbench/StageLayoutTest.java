@@ -130,7 +130,7 @@ public class StageLayoutTest {
             for(boolean right:new boolean[]{false,true})for(boolean full:new boolean[]{false,true})
                 for(int mode:new int[]{WorkspaceStyle.CARDS_DEFAULT,WorkspaceStyle.CARDS_COMPACT,WorkspaceStyle.CARDS_ICONS}){
                     WorkspaceStyle style=new WorkspaceStyle(base.backgroundStart,base.backgroundMiddle,base.backgroundEnd,
-                            base.portraitRailDp,base.landscapeRailDp,base.maxRailFraction,right,mode,1f,"",0,true);
+                            base.portraitRailDp,base.landscapeRailDp,base.maxRailFraction,right,mode,1f,"",0,true,false);
                     StageLayout layout=new StageLayout(screen[0],screen[1],density,full,5,style);
                     StageLayout.Bounds main=layout.target(0,0),canvas=layout.canvasTarget(0,0),side=layout.target(1,0);
                     float railEdge=full?Math.round(layout.railWidth()+margin):layout.railWidth()+margin;
@@ -290,6 +290,54 @@ public class StageLayoutTest {
             assertTrue(icons.target(0,0).width()>compact.target(0,0).width());
             assertEquals(icons.target(1,0).width(),icons.target(1,0).height(),.001f);
             assertEquals(icons.target(1,0).height(),icons.railBadgeSize(),.001f);
+        }
+    }
+
+    @Test public void phonePortraitUsesTopRailByDefaultWhileLandscapeAndTabletsKeepSideRail(){
+        assertTrue(StageLayout.usesTopRail(1080,2400,2.625f,WorkspaceStyle.DEFAULT));
+        assertTrue(StageLayout.usesTopRail(1280,2772,3.25f,WorkspaceStyle.DEFAULT));
+        assertFalse(StageLayout.usesTopRail(2400,1080,2.625f,WorkspaceStyle.DEFAULT));
+        assertFalse(StageLayout.usesTopRail(1440,2304,2.25f,WorkspaceStyle.DEFAULT));
+        assertFalse(StageLayout.usesTopRail(2136,3200,2.75f,WorkspaceStyle.DEFAULT));
+        WorkspaceStyle base=WorkspaceStyle.DEFAULT;
+        WorkspaceStyle optOut=new WorkspaceStyle(base.backgroundStart,base.backgroundMiddle,base.backgroundEnd,
+                base.portraitRailDp,base.landscapeRailDp,base.maxRailFraction,false,WorkspaceStyle.CARDS_DEFAULT,1f,"",0,true,false);
+        assertFalse(StageLayout.usesTopRail(1080,2400,2.625f,optOut));
+    }
+
+    @Test public void phoneTopRailFillsWidthAndSupportsAllThreeCardModesAndFullscreen(){
+        float density=2.625f,margin=Math.round(StageLayout.PRIMARY_HORIZONTAL_MARGIN_DP*density);
+        WorkspaceStyle base=WorkspaceStyle.DEFAULT;
+        for(boolean full:new boolean[]{false,true})for(boolean right:new boolean[]{false,true}){
+            StageLayout normal=new StageLayout(1080,2400,density,full,6,new WorkspaceStyle(base.backgroundStart,base.backgroundMiddle,base.backgroundEnd,112,190,.19f,right,WorkspaceStyle.CARDS_DEFAULT,1f,"",0,true,true));
+            StageLayout compact=new StageLayout(1080,2400,density,full,6,new WorkspaceStyle(base.backgroundStart,base.backgroundMiddle,base.backgroundEnd,112,190,.19f,right,WorkspaceStyle.CARDS_COMPACT,1f,"",0,true,true));
+            StageLayout icons=new StageLayout(1080,2400,density,full,6,new WorkspaceStyle(base.backgroundStart,base.backgroundMiddle,base.backgroundEnd,112,190,.19f,right,WorkspaceStyle.CARDS_ICONS,1f,"",0,true,true));
+            for(StageLayout layout:new StageLayout[]{normal,compact,icons}){
+                assertTrue(layout.topRail());
+                assertEquals(StageLayout.DOCK_INSET_DP+StageLayout.TOP_RAIL_DOCK_GAP_DP,layout.dockInsetDp(),.001f);
+                StageLayout.Bounds main=layout.target(0,0);
+                assertEquals(full?0:margin,main.left,.001f);
+                assertEquals(full?1080:1080-margin,main.right,.001f);
+                assertEquals(layout.railBottom()+Math.round(StageLayout.TOP_RAIL_HANDLE_GAP_DP*density),main.top,.001f);
+                assertEquals(2400,main.bottom,.001f);
+                for(float offset:new float[]{0,layout.clampOffset(Float.MAX_VALUE)}){
+                    for(int slot=1;slot<6;slot++){
+                        StageLayout.Bounds current=layout.target(slot,offset),next=layout.target(slot+1,offset);
+                        assertEquals(layout.railTop(),current.top,.001f);
+                        assertEquals(layout.railBottom(),current.bottom,.001f);
+                        assertEquals(layout.railGap(),next.left-current.right,.001f);
+                    }
+                }
+                StageLayout.Bounds add=layout.target(6,layout.clampOffset(Float.MAX_VALUE));
+                assertTrue(add.left>=layout.railLeft()-1);
+                assertTrue(add.right<=layout.railRight()+1);
+            }
+            assertTrue(compact.railHeight()<normal.railHeight());
+            assertTrue(icons.railHeight()<compact.railHeight());
+            assertEquals(icons.target(1,0).width(),icons.target(1,0).height(),.001f);
+            assertEquals(icons.target(1,0).height(),icons.railBadgeSize(),.001f);
+            assertTrue(compact.target(0,0).height()>normal.target(0,0).height());
+            assertTrue(icons.target(0,0).height()>compact.target(0,0).height());
         }
     }
 

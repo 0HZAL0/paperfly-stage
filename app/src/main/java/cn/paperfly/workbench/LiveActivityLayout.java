@@ -54,32 +54,71 @@ final class LiveActivityLayout {
         return result;
     }
 
+    private static volatile InsetsReflection insetsReflection;
+
+    private static final class InsetsReflection {
+        final Class<?> stateType;
+        final java.lang.reflect.Constructor<?> stateCtor;
+        final Method getWindowInsets;
+        final Method getDisplayFrame;
+        final Method sourceAt;
+        final Method sourceSize;
+        Method sourceGetType;
+        Method sourceIsVisible;
+
+        InsetsReflection(Class<?> wmType) throws ReflectiveOperationException {
+            stateType = Class.forName("android.view.InsetsState");
+            stateCtor = stateType.getConstructor();
+            getWindowInsets = wmType.getMethod("getWindowInsets", int.class, IBinder.class, stateType);
+            getDisplayFrame = stateType.getMethod("getDisplayFrame");
+            sourceAt = stateType.getMethod("sourceAt", int.class);
+            sourceSize = stateType.getMethod("sourceSize");
+        }
+    }
+
     /** Read display-local IME visibility, including an IME spanning an Activity's margins. */
     static void reportImeVisibility(Bundle result, Object windowManager, int displayId) {
-        if (windowManager == null) return;
+        Boolean visible = readImeVisibility(windowManager, displayId);
+        if (visible != null) result.putBoolean("imeVisible", visible);
+    }
+
+    static Boolean readImeVisibility(Object windowManager, int displayId) {
+        if (windowManager == null) return null;
         try {
-            Class<?> stateType = Class.forName("android.view.InsetsState");
-            Object state = stateType.getConstructor().newInstance();
+            InsetsReflection ref = insetsReflection;
+            if (ref == null) {
+                ref = new InsetsReflection(windowManager.getClass());
+                insetsReflection = ref;
+            }
+            Object state = ref.stateCtor.newInstance();
             // System bar consumption is returned separately. The filled InsetsState carries
             // visibility for sources on this display, without limiting it to app bounds.
-            windowManager.getClass().getMethod("getWindowInsets", int.class, IBinder.class, stateType)
-                    .invoke(windowManager, displayId, null, state);
-            Object displayFrame = stateType.getMethod("getDisplayFrame").invoke(state);
-            if (!(displayFrame instanceof Rect) || ((Rect) displayFrame).isEmpty()) return;
-            Method sourceAt = stateType.getMethod("sourceAt", int.class);
-            int size = (Integer) stateType.getMethod("sourceSize").invoke(state);
+            ref.getWindowInsets.invoke(windowManager, displayId, null, state);
+            Object displayFrame = ref.getDisplayFrame.invoke(state);
+            if (!(displayFrame instanceof Rect) || ((Rect) displayFrame).isEmpty()) return null;
+            int size = (Integer) ref.sourceSize.invoke(state);
+            int imeType = WindowInsets.Type.ime();
             for (int index = 0; index < size; index++) {
-                Object source = sourceAt.invoke(state, index);
-                int type = (Integer) source.getClass().getMethod("getType").invoke(source);
-                if (type == WindowInsets.Type.ime()
-                        && Boolean.TRUE.equals(source.getClass().getMethod("isVisible").invoke(source))) {
-                    result.putBoolean("imeVisible", true);
-                    return;
+                Object source = ref.sourceAt.invoke(state, index);
+                if (source == null) continue;
+                Method getType = ref.sourceGetType;
+                Method isVisible = ref.sourceIsVisible;
+                if (getType == null || isVisible == null) {
+                    Class<?> sourceClass = source.getClass();
+                    getType = sourceClass.getMethod("getType");
+                    isVisible = sourceClass.getMethod("isVisible");
+                    ref.sourceGetType = getType;
+                    ref.sourceIsVisible = isVisible;
+                }
+                int type = (Integer) getType.invoke(source);
+                if (type == imeType && Boolean.TRUE.equals(isVisible.invoke(source))) {
+                    return Boolean.TRUE;
                 }
             }
-            result.putBoolean("imeVisible", false);
+            return Boolean.FALSE;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             // OEMs may omit these APIs. Leave the visibility state unknown.
+            return null;
         }
     }
 

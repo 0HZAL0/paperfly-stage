@@ -62,6 +62,13 @@ final class StageFullscreenMotion {
         finish();
     }
 
+    void snap(boolean fullscreen) {
+        waitingForLayout = false;
+        animateLayout = false;
+        moving = false;
+        progress.snap(fullscreen ? CHROME_EXTENT : 0);
+    }
+
     float progress() { return (float) Math.max(0, Math.min(1, progress.value / CHROME_EXTENT)); }
     float railTop(float target) { return active() ? (float) railTop.value : target; }
     float railBottom(float target) { return active() ? (float) railBottom.value : target; }

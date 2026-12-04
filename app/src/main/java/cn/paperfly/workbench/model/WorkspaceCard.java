@@ -48,7 +48,7 @@ public final class WorkspaceCard {
         if (apps.isEmpty()) throw new IllegalArgumentException("Empty card");
         HashSet<String> packages = new HashSet<>(),windowIds=new HashSet<>();
         for (AppTarget app : apps)
-            if (!windowIds.add(app.id)||(!app.additionalInstance()&&!packages.add(app.packageName))) throw new IllegalArgumentException("Duplicate app in card");
+            if (!windowIds.add(app.id)||(!app.additionalInstance()&&!packages.add(app.userId+":"+app.packageName))) throw new IllegalArgumentException("Duplicate app in card");
         if (apps.stream().noneMatch(app -> app.id.equals(focusedWindowId)))
             throw new IllegalArgumentException("Focused app is not in card");
         this.apps = Collections.unmodifiableList(new ArrayList<>(apps));

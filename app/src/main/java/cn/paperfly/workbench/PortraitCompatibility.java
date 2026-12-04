@@ -55,6 +55,11 @@ final class PortraitCompatibility {
                     && (layout.right() - layout.left()) * 160 < NARROW_CONTENT_DP * density;
         }
 
+        boolean hasLetterboxMargin(int paneWidth, int paneHeight) {
+            return portraitAspect > 0f && paneWidth > paneHeight
+                    && portraitAspect * paneHeight < paneWidth * 0.85f;
+        }
+
         StageLayout.Bounds content(StageLayout.Bounds pane, int width, int height) {
             return layout.project(pane, width, height);
         }

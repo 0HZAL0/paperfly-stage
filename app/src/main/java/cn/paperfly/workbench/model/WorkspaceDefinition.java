@@ -25,7 +25,7 @@ public final class WorkspaceDefinition {
             if (!ids.add(card.id)) throw new IllegalArgumentException("Duplicate card ID");
             // Each explicit window has one owner; launcher selection still deduplicates default instances.
             for (AppTarget app : card.apps)
-                if (!windowIds.add(app.id)||(!app.additionalInstance()&&!packages.add(app.packageName))) throw new IllegalArgumentException("App in multiple cards");
+                if (!windowIds.add(app.id)||(!app.additionalInstance()&&!packages.add(app.userId+":"+app.packageName))) throw new IllegalArgumentException("App in multiple cards");
         }
         this.cards = Collections.unmodifiableList(new ArrayList<>(cards));
         this.style = Objects.requireNonNull(style, "style");

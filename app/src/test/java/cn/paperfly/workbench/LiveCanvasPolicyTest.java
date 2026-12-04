@@ -30,12 +30,16 @@ public class LiveCanvasPolicyTest {
         assertTrue(LiveCanvasPolicy.ignoreActivitySizeRestrictions("Lenovo","TB322FC",36,"tv.danmaku.bili"));
     }
 
-    @Test public void onlyVerifiedPad8ProBuildReceivesTaskRevealTransition() {
+    @Test public void xiaomiApi37PlusBuildsReceiveTaskRevealTransition() {
         assertTrue(LiveCanvasPolicy.needsTaskRevealTransition("Xiaomi", "piano", 37));
+        assertTrue(LiveCanvasPolicy.needsTaskRevealTransition("Xiaomi", "dali", 37));
+        assertTrue(LiveCanvasPolicy.needsTaskRevealTransition("Xiaomi", "violin", 37));
+        assertTrue(LiveCanvasPolicy.needsTaskRevealTransition("Redmi", "dali", 37));
+        assertTrue(LiveCanvasPolicy.needsTaskRevealTransition("Xiaomi", "dali", 38));
         assertFalse(LiveCanvasPolicy.needsTaskRevealTransition("Xiaomi", "piano", 36));
-        assertFalse(LiveCanvasPolicy.needsTaskRevealTransition("Xiaomi", "piano", 38));
-        assertFalse(LiveCanvasPolicy.needsTaskRevealTransition("Xiaomi", "violin", 37));
+        assertFalse(LiveCanvasPolicy.needsTaskRevealTransition("Xiaomi", "dali", 36));
         assertFalse(LiveCanvasPolicy.needsTaskRevealTransition("Honor", "piano", 37));
+        assertFalse(LiveCanvasPolicy.needsTaskRevealTransition("Lenovo", "TB323FU", 37));
     }
 
     @Test public void bothBilibiliVariantsUseTheOptionalPerDisplaySizeOverride(){

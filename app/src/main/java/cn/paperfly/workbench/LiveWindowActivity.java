@@ -87,7 +87,29 @@ final class LiveWindowActivity {
         return new Result(true,resumed.length==0?"窗口无需恢复":"已恢复 "+resumed.length+" 个显示器",resumed);
     }
 
+    static Result restoreForBackground(List<? extends Window> windows,Backend backend){
+        if(windows==null||backend==null)return new Result(false,"窗口事务不可用");
+        List<Window> paused=new ArrayList<>();
+        for(Window window:windows){
+            if(window==null)return new Result(false,"自有显示器状态无效");
+            if(!window.isActive())paused.add(window);
+        }
+        if(paused.isEmpty())return new Result(true,"没有暂停窗口需要后台恢复");
+        int[] displays=new int[paused.size()];
+        for(int i=0;i<displays.length;i++)displays[i]=paused.get(i).displayId();
+        return setActive(paused,displays,true,backend,false,false);
+    }
+
+    static Result reapplyActive(List<? extends Window> windows,int[] displayIds,boolean active,Backend backend){
+        return setActive(windows,displayIds,active,backend,true,true);
+    }
+
     static Result setActive(List<? extends Window> windows,int[] displayIds,boolean active,Backend backend){
+        return setActive(windows,displayIds,active,backend,true,false);
+    }
+
+    private static Result setActive(List<? extends Window> windows,int[] displayIds,boolean active,Backend backend,
+            boolean updatePreference,boolean force){
         if(windows==null||backend==null)return new Result(false,"窗口事务不可用");
         if(displayIds==null||displayIds.length==0)return new Result(false,"显示器列表不能为空");
         Map<Integer,Window> owned=new HashMap<>();
@@ -124,20 +146,20 @@ final class LiveWindowActivity {
             if(window.isActive()!=active)unchanged=false;
             inputTokens.addAll(window.inputTokens());
         }
-        if(unchanged)return new Result(true,active?"窗口已经处于恢复状态":"窗口已经处于暂停状态");
+        if(unchanged&&!force)return new Result(true,active?"窗口已经处于恢复状态":"窗口已经处于暂停状态");
         try{backend.apply(selectedTasks,active,inputTokens);}
         catch(Exception|LinkageError error){
             String detail=(active?"恢复窗口失败：":"暂停窗口失败：")+describe(error);
             try{
                 backend.apply(selectedTasks,true,inputTokens);
-                for(Window window:selectedWindows)window.setActive(true);
+                if(updatePreference)for(Window window:selectedWindows)window.setActive(true);
                 return new Result(false,detail+"；已恢复可见和输入");
             }catch(Exception|LinkageError cleanup){
-                for(Window window:selectedWindows)window.setActive(false);
+                if(updatePreference)for(Window window:selectedWindows)window.setActive(false);
                 return new Result(false,detail+"；恢复可见和输入失败："+describe(cleanup));
             }
         }
-        for(Window window:selectedWindows)window.setActive(active);
+        if(updatePreference)for(Window window:selectedWindows)window.setActive(active);
         return new Result(true,(active?"已恢复 ":"已暂停 ")+selectedWindows.size()+" 个显示器，共 "
                 +selectedTasks.size()+" 个根任务");
     }

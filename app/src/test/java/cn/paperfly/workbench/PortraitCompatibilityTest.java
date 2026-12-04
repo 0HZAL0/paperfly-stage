@@ -13,6 +13,7 @@ public class PortraitCompatibilityTest {
         assertTrue(window.observe(new PortraitCompatibility.ActivityLayout(HOME, true, true, 704, 0, 1366, 808),
                 2070, 808));
         assertTrue(window.isNarrowLetterbox(2070, 808, 520));
+        assertTrue(window.hasLetterboxMargin(2070, 808));
         StageLayout.Bounds content = window.content(LANDSCAPE, 2070, 808);
         assertEquals(1228f, content.left, .01f);
         assertEquals(1890f, content.right, .01f);

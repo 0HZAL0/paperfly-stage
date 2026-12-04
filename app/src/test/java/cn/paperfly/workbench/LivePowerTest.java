@@ -51,4 +51,47 @@ public class LivePowerTest {
         backend.fail=false;power.input(7);
         assertEquals(List.of("activity:7"),backend.calls);
     }
+
+    @Test public void rapidInputWithinThrottleWindowAvoidsRedundantPowerIpcPerDisplay(){
+        Backend backend=new Backend();
+        long[] now={1000L};
+        LivePower power=new LivePower(backend,id->false,()->now[0],LivePower.DEFAULT_ACTIVITY_INTERVAL_MS);
+        power.input(7);
+        now[0]=1200L;power.input(7);
+        now[0]=1500L;power.input(9);
+        now[0]=1799L;power.input(7);
+        now[0]=1800L;power.input(7);
+        assertEquals(List.of("activity:7","activity:9","activity:7"),backend.calls);
+    }
+
+    @Test public void focusSeedsThrottleAndForgetRearmsClosedDisplay(){
+        Backend backend=new Backend();
+        long[] now={2000L};
+        LivePower power=new LivePower(backend,id->false,()->now[0],LivePower.DEFAULT_ACTIVITY_INTERVAL_MS);
+        power.focus(7);
+        now[0]=2100L;power.input(7);
+        power.forget(7);
+        now[0]=2150L;power.input(7);
+        assertEquals(List.of("activity:7","activity:7"),backend.calls);
+    }
+
+    @Test public void failedThrottledInputDoesNotSuppressImmediateRetry(){
+        Backend backend=new Backend();backend.fail=true;
+        long[] now={3000L};
+        LivePower power=new LivePower(backend,id->false,()->now[0],LivePower.DEFAULT_ACTIVITY_INTERVAL_MS);
+        power.input(7);
+        backend.fail=false;
+        now[0]=3050L;power.input(7);
+        assertEquals(List.of("activity:7"),backend.calls);
+    }
+
+    @Test public void rapidFocusWithinThrottleWindowSkipsRedundantPowerIpc(){
+        Backend backend=new Backend();
+        long[] now={4000L};
+        LivePower power=new LivePower(backend,id->false,()->now[0],LivePower.DEFAULT_ACTIVITY_INTERVAL_MS);
+        power.focus(7);
+        now[0]=4200L;power.focus(7);
+        now[0]=4800L;power.focus(7);
+        assertEquals(List.of("activity:7","activity:7"),backend.calls);
+    }
 }

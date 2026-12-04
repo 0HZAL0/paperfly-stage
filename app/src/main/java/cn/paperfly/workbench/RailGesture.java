@@ -24,10 +24,22 @@ final class RailGesture {
         float reachableDistance = Math.max(2 * slop, available * .8f);
         return Math.abs(dx) >= Math.min(distance, reachableDistance);
     }
+    boolean dismissTopRail(float cardHeight, float minimumDistance, float windowTop) {
+        if (axis != VERTICAL || dy >= 0) return false;
+        float distance = Math.max(minimumDistance, cardHeight * .32f);
+        float available = startY - windowTop;
+        // Top rail cards start near the top edge, so cap dismissal distance to reachable travel.
+        float reachableDistance = Math.max(2 * slop, available * .8f);
+        return -dy >= Math.min(distance, reachableDistance);
+    }
     boolean towardMain(boolean railRight) { return axis == HORIZONTAL && (railRight ? dx < 0 : dx > 0); }
+    boolean towardMainTopRail() { return axis == VERTICAL && dy > 0; }
     float mergeProgress(float railWidth, boolean railRight) {
         float inward = railRight ? -dx : dx;
         return Math.max(0, Math.min(1, inward / Math.max(1, railWidth)));
+    }
+    float mergeProgressTopRail(float railHeight) {
+        return Math.max(0, Math.min(1, dy / Math.max(1, railHeight)));
     }
     boolean tap() { return axis == NONE && Math.max(Math.abs(dx),Math.abs(dy)) <= slop; }
 }

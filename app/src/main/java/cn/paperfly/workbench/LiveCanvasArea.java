@@ -39,22 +39,58 @@ final class LiveCanvasArea {
         token=areaToken;
     }
 
+    static final class Creation {
+        final LiveCanvasArea area;
+        final boolean highResolutionRejected;
+        private Creation(LiveCanvasArea area, boolean highResolutionRejected) {
+            this.area = area;
+            this.highResolutionRejected = highResolutionRejected;
+        }
+        static Creation created(LiveCanvasArea area) { return new Creation(area, false); }
+        static Creation unavailable() { return new Creation(null, false); }
+        static Creation highResolutionRejected() { return new Creation(null, true); }
+    }
+
     static LiveCanvasArea create(int displayId, int width, int height, int density) {
         return create(displayId,width,height,density,BUFFER_EDGE);
     }
     static LiveCanvasArea create(int displayId, int width, int height, int density,int bufferEdge) {
-        LiveCanvasArea area = null;
+        return createResult(displayId, width, height, density, bufferEdge).area;
+    }
+    static Creation createResult(int displayId, int width, int height, int density, int bufferEdge) {
+        if (android.os.Build.VERSION.SDK_INT < 31) return Creation.unavailable();
+        if (bufferEdge < BUFFER_EDGE || bufferEdge > MAX_BUFFER_EDGE || width > bufferEdge || height > bufferEdge)
+            return bufferEdge > BUFFER_EDGE ? Creation.highResolutionRejected() : Creation.unavailable();
+        LiveCanvasArea area;
         try {
-            if (android.os.Build.VERSION.SDK_INT < 31 || bufferEdge<BUFFER_EDGE||bufferEdge>MAX_BUFFER_EDGE
-                    || width > bufferEdge || height > bufferEdge) return null;
-            area = new LiveCanvasArea(displayId,bufferEdge);
-            area.resize(width, height, density);
-            return area;
+            // Creating the display area does not depend on bufferEdge or canvas dimensions;
+            // failure here means this system does not support stable canvas areas at all.
+            area = new LiveCanvasArea(displayId, bufferEdge);
         } catch (Exception | LinkageError error) {
-            if (area != null) area.close(); // No app has been attached yet.
             Log.w("WorkbenchLive", "Stable canvas unavailable", error);
-            return null;
+            return Creation.unavailable();
         }
+        try {
+            area.resize(width, height, density);
+            return Creation.created(area);
+        } catch (Exception | LinkageError error) {
+            area.close(); // No app has been attached yet.
+            Log.w("WorkbenchLive", "Stable canvas resize unavailable", error);
+            return shouldRejectHighResolution(bufferEdge, error)
+                    ? Creation.highResolutionRejected()
+                    : Creation.unavailable();
+        }
+    }
+    static boolean shouldRejectHighResolution(int bufferEdge, Throwable error) {
+        if (bufferEdge <= BUFFER_EDGE) return false;
+        Throwable cause = error;
+        while (cause instanceof java.lang.reflect.InvocationTargetException && cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        return !(cause instanceof ReflectiveOperationException
+                || cause instanceof LinkageError
+                || cause instanceof SecurityException
+                || cause instanceof UnsupportedOperationException);
     }
 
     int bufferEdge(){return bufferEdge;}

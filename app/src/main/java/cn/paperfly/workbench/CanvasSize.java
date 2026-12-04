@@ -44,7 +44,7 @@ final class CanvasSize {
         for(boolean swap:new boolean[]{false,true})for(boolean fullscreen:new boolean[]{false,true}){
             int w=swap?height:width,h=swap?width:height;
             StageLayout layout=new StageLayout(w,h,density,fullscreen,windowCount,style);
-            layout.dockInset=fullscreen?0:Math.round(StageLayout.DOCK_INSET_DP*density);
+            layout.dockInset=fullscreen?0:Math.round(layout.dockInsetDp()*density);
             StageLayout.Bounds target=layout.canvasTarget(0,0);
             edge=Math.max(edge,(int)Math.ceil(Math.max(target.width(),target.height())));
         }

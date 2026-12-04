@@ -45,4 +45,27 @@ public final class RailGestureTest {
         gesture.move(1, 100);
         assertFalse(gesture.dismiss(220, 70, 0, 400));
     }
+
+    @Test public void topRailDownwardDragStartsMergeAndUpwardSwipeDismissesWithTopEdgeCap() {
+        RailGesture merge = new RailGesture(8);
+        merge.begin(200, 120);
+        merge.move(202, 160);
+        assertTrue(merge.towardMainTopRail());
+        assertFalse(merge.dismissTopRail(300, 48, 0));
+        assertEquals(.2f, merge.mergeProgressTopRail(200), .0001f);
+
+        RailGesture scroll = new RailGesture(8);
+        scroll.begin(200, 120);
+        scroll.move(260, 122);
+        assertEquals(RailGesture.HORIZONTAL, scroll.axis);
+        assertFalse(scroll.towardMainTopRail());
+        assertFalse(scroll.dismissTopRail(300, 48, 0));
+
+        RailGesture dismiss = new RailGesture(12);
+        dismiss.begin(200, 110);
+        dismiss.move(202, 60);
+        assertFalse(dismiss.dismissTopRail(320, 48, 0));
+        dismiss.move(202, 20);
+        assertTrue(dismiss.dismissTopRail(320, 48, 0));
+    }
 }

@@ -32,5 +32,10 @@ interface IWorkbenchService {
     Bundle setLiveStagePresented(boolean presented, IBinder session) = 25;
     boolean recoverLiveWindowFrame(int displayId, IBinder session) = 26;
     Bundle reconcileLiveStage(boolean snapshotOnly, IBinder session) = 27;
+    Bundle cloneApplications() = 28;
+    Bundle openLiveInstanceForUser(String windowId, String component, int userId, in Surface surface, int width, int height, int density, int hostTask, int bufferEdge, IBinder session) = 29;
+    Bundle openLiveInstanceConfigured(String windowId, String component, int userId, in Surface surface, int width, int height, int density, int hostTask, int bufferEdge, boolean ignoreSizeRestrictions, IBinder session) = 30;
+    Bundle reconfigureLiveWindow(int displayId, int width, int height, int density, boolean fullscreen, boolean ignoreSizeRestrictions, IBinder session) = 31;
+    Bundle liveInputStatus(IBinder session) = 32;
     void destroy() = 16777114;
 }

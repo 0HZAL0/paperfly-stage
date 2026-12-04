@@ -18,6 +18,7 @@ final class CardSession {
     }
     void bind(WorkspaceDraft draft){this.draft=draft;bindings.clear();revision++;}
     void add(int id,String component){bindings.put(id,component.contains("/")?new AppTarget(component).id:component);revision++;}
+    void add(int id,AppTarget target){bindings.put(id,target.id);revision++;}
     WorkspaceCard card(int id){ensure();return componentCards.get(bindings.get(id));}
     private List<WorkspaceCard> active(){ensure();return activeCache;}
     int size(){return active().size();}

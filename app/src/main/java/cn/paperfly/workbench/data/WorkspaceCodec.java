@@ -1,7 +1,9 @@
 package cn.paperfly.workbench.data;
 
+import cn.paperfly.workbench.model.AppDisplayProfile;
 import cn.paperfly.workbench.model.AppTarget;
 import cn.paperfly.workbench.model.DockEntry;
+import cn.paperfly.workbench.model.MenuPreferences;
 import cn.paperfly.workbench.model.WorkspaceOptions;
 import cn.paperfly.workbench.model.WindowPlacement;
 import java.util.Map;
@@ -23,7 +25,7 @@ import java.util.UUID;
 
 /** Versioned local format. New fields require a schema migration, not silent fallback. */
 public final class WorkspaceCodec {
-    public static final int SCHEMA_VERSION = 12;
+    public static final int SCHEMA_VERSION = 16;
 
     public WorkspaceLibrary decode(String json) throws IOException {
         try {
@@ -37,8 +39,15 @@ public final class WorkspaceCodec {
                     ? readPortraitChoices(root.getJSONObject("portraitChoices")) : Collections.emptyMap();
             Object autoImport = version >= 12 ? root.get("autoImportRecentApps") : false;
             if (!(autoImport instanceof Boolean)) throw new IllegalArgumentException("Invalid automatic import setting");
+            MenuPreferences menuPreferences = version >= 14
+                    ? readMenuPreferences(root.getJSONObject("menuPreferences")) : MenuPreferences.DEFAULT;
+            if (version >= 15) {
+                Map<String, AppDisplayProfile> profiles = readDisplayProfiles(root.getJSONObject("displayProfiles"));
+                return new WorkspaceLibrary(readDefinition(root.getJSONObject("current"), version), saved, choices,
+                        (Boolean) autoImport, menuPreferences, profiles);
+            }
             return new WorkspaceLibrary(readDefinition(root.getJSONObject("current"),version), saved, choices,
-                    (Boolean) autoImport);
+                    (Boolean) autoImport, menuPreferences);
         } catch (JSONException | IllegalArgumentException error) {
             throw new IOException("工作台配置无法读取，原文件已保留", error);
         }
@@ -51,10 +60,42 @@ public final class WorkspaceCodec {
             JSONObject choices = new JSONObject();
             for (Map.Entry<String, WorkspaceLibrary.PortraitChoice> entry : library.portraitChoices.entrySet())
                 choices.put(entry.getKey(), entry.getValue().name());
+            JSONObject profiles = new JSONObject();
+            for (Map.Entry<String, AppDisplayProfile> entry : library.displayProfiles.entrySet()) {
+                AppDisplayProfile profile = entry.getValue();
+                profiles.put(entry.getKey(), new JSONObject()
+                        .put("mode", profile.mode.name())
+                        .put("scale", profile.scale.name()));
+            }
             return new JSONObject().put("schemaVersion", SCHEMA_VERSION)
                     .put("current", writeDefinition(library.current)).put("saved", saved)
-                    .put("portraitChoices", choices).put("autoImportRecentApps", library.autoImportRecentApps).toString();
+                    .put("portraitChoices", choices)
+                    .put("displayProfiles", profiles)
+                    .put("autoImportRecentApps", library.autoImportRecentApps)
+                    .put("menuPreferences", writeMenuPreferences(library.menuPreferences)).toString();
         } catch (JSONException error) { throw new IOException("工作台配置无法保存", error); }
+    }
+
+    private MenuPreferences readMenuPreferences(JSONObject value) throws JSONException {
+        return new MenuPreferences(
+                requiredBoolean(value, "railKeepActive"),
+                requiredBoolean(value, "workspaceFullscreen"),
+                requiredBoolean(value, "parallelMode"),
+                requiredBoolean(value, "touchGesturesEnabled"));
+    }
+
+    private JSONObject writeMenuPreferences(MenuPreferences preferences) throws JSONException {
+        return new JSONObject()
+                .put("railKeepActive", preferences.railKeepActive)
+                .put("workspaceFullscreen", preferences.workspaceFullscreen)
+                .put("parallelMode", preferences.parallelMode)
+                .put("touchGesturesEnabled", preferences.touchGesturesEnabled);
+    }
+
+    private boolean requiredBoolean(JSONObject value, String key) throws JSONException {
+        Object item = value.get(key);
+        if (!(item instanceof Boolean)) throw new IllegalArgumentException("Expected boolean");
+        return (Boolean) item;
     }
 
     private Map<String, WorkspaceLibrary.PortraitChoice> readPortraitChoices(JSONObject value) throws JSONException {
@@ -64,6 +105,18 @@ public final class WorkspaceCodec {
             choices.put(packageName, WorkspaceLibrary.PortraitChoice.valueOf(requiredString(value, packageName)));
         }
         return choices;
+    }
+
+    private Map<String, AppDisplayProfile> readDisplayProfiles(JSONObject value) throws JSONException {
+        Map<String, AppDisplayProfile> profiles = new LinkedHashMap<>();
+        for (java.util.Iterator<String> keys = value.keys(); keys.hasNext();) {
+            String packageName = keys.next();
+            JSONObject item = value.getJSONObject(packageName);
+            AppDisplayProfile.Mode mode = AppDisplayProfile.Mode.valueOf(requiredString(item, "mode"));
+            AppDisplayProfile.Scale scale = AppDisplayProfile.Scale.valueOf(requiredString(item, "scale"));
+            profiles.put(packageName, new AppDisplayProfile(mode, scale));
+        }
+        return profiles;
     }
 
     public WorkspaceLibrary migrateLegacy(String components) throws IOException {
@@ -86,11 +139,13 @@ public final class WorkspaceCodec {
     private WorkspaceDefinition readDefinition(JSONObject value,int version) throws JSONException {
         JSONObject style = value.getJSONObject("style");
         int cardMode=version>=9?style.getInt("cardMode"):version>=2&&style.getBoolean("compactCards")?WorkspaceStyle.CARDS_COMPACT:WorkspaceStyle.CARDS_DEFAULT;
+        boolean topRailInPhonePortrait=version>=16?requiredBoolean(style,"topRailInPhonePortrait"):true;
         WorkspaceStyle preferences = new WorkspaceStyle(style.getInt("backgroundStart"), style.getInt("backgroundMiddle"),
                 style.getInt("backgroundEnd"), style.getInt("portraitRailDp"), style.getInt("landscapeRailDp"),
                 (float) style.getDouble("maxRailFraction"),version>=2&&style.getBoolean("railRight"),cardMode,
                 version>=2?(float)style.getDouble("primaryScale"):1f,version>=2?style.getString("backgroundUri"):"",
-                version>=3?(float)style.getDouble("aspectRatio"):0,version>=4&&style.getBoolean("wallpaperBackground"));
+                version>=3?(float)style.getDouble("aspectRatio"):0,version>=4&&style.getBoolean("wallpaperBackground"),
+                topRailInPhonePortrait);
         List<WorkspaceCard> cards = new ArrayList<>();
         JSONArray items = value.getJSONArray("cards");
         for (int i = 0; i < items.length(); i++) {
@@ -98,7 +153,7 @@ public final class WorkspaceCodec {
             List<AppTarget> apps = new ArrayList<>();
             JSONArray targets = item.getJSONArray("apps");
             for (int j = 0; j < targets.length(); j++) {
-                if(version>=6){JSONObject target=targets.getJSONObject(j);apps.add(new AppTarget(target.getString("id"),target.getString("component")));}
+                if(version>=6){JSONObject target=targets.getJSONObject(j);apps.add(new AppTarget(target.getString("id"),target.getString("component"),version>=13?target.optInt("userId",0):0));}
                 else apps.add(new AppTarget(targets.getString(j)));
             }
             Map<String,WindowPlacement> placements=new LinkedHashMap<>();
@@ -180,11 +235,15 @@ public final class WorkspaceCodec {
                 .put("portraitRailDp", style.portraitRailDp).put("landscapeRailDp", style.landscapeRailDp)
                 .put("maxRailFraction", (double) style.maxRailFraction).put("railRight",style.railRight)
                 .put("cardMode",style.cardMode).put("primaryScale",(double)style.primaryScale).put("backgroundUri",style.backgroundUri).put("aspectRatio",(double)style.aspectRatio)
-                .put("wallpaperBackground",style.wallpaperBackground);
+                .put("wallpaperBackground",style.wallpaperBackground).put("topRailInPhonePortrait",style.topRailInPhonePortrait);
         JSONArray cards = new JSONArray();
         for (WorkspaceCard card : definition.cards) {
             JSONArray apps = new JSONArray();
-            for (AppTarget app : card.apps) apps.put(new JSONObject().put("id",app.id).put("component",app.component));
+            for (AppTarget app : card.apps) {
+                JSONObject target = new JSONObject().put("id",app.id).put("component",app.component);
+                if (app.userId != 0) target.put("userId",app.userId);
+                apps.put(target);
+            }
             JSONObject positions=new JSONObject();
             for(Map.Entry<String,WindowPlacement> entry:card.placements.entrySet()){
                 WindowPlacement p=entry.getValue();positions.put(entry.getKey(),new JSONObject().put("x",(double)p.x).put("y",(double)p.y).put("width",(double)p.width).put("height",(double)p.height).put("order",p.order));

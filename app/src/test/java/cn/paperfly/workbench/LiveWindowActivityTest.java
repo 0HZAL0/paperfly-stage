@@ -345,6 +345,26 @@ public class LiveWindowActivityTest {
         assertEquals(1,windows.reads);assertEquals(1,injections[0]);
     }
 
+    @Test public void backgroundRestoreReleasesHiddenTaskWithoutForgettingPausePreference(){
+        Window window=new Window(10,0,false);LiveWindowActivity.Task focused=task(1,10,0,true);
+        Fake fake=new Fake(focused);
+        LiveWindowActivity.Result result=LiveWindowActivity.restoreForBackground(List.of(window),fake);
+        assertTrue(result.detail,result.success);assertEquals(1,fake.calls.size());
+        assertTrue(fake.calls.get(0).active);
+        assertEquals(Collections.singleton(focused.token),fake.calls.get(0).tokens);
+        assertFalse("后台解除系统隐藏不能清除侧卡暂停偏好",window.active);
+    }
+
+    @Test public void returningFromBackgroundReappliesPausedStateBeforePresentation(){
+        Window window=new Window(10,0,false);Fake fake=new Fake(task(1,10,0));
+        assertTrue(LiveWindowActivity.restoreForBackground(List.of(window),fake).success);
+        LiveWindowActivity.Result result=LiveWindowActivity.reapplyActive(
+                List.of(window),new int[]{10},false,fake);
+        assertTrue(result.detail,result.success);assertEquals(2,fake.calls.size());
+        assertTrue(fake.calls.get(0).active);assertFalse(fake.calls.get(1).active);
+        assertFalse(window.active);
+    }
+
     @Test public void emptyBulkResizeKeepsSuccessfulNoOpSemantics(){
         int[] factories={0},operations={0};
         LiveWindowActivity.Result result=LiveWindowActivity.runResumed(Collections.emptyList(),new int[0],()->{

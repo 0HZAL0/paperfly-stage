@@ -55,4 +55,20 @@ public class StageFullscreenMotionTest {
         assertEquals(1, motion.progress(), 0);
         assertEquals(8, motion.railTop(8), 0);
     }
+
+    @Test public void snappingToRestoredFullscreenStartsFromFullProgressWhenExiting() {
+        StageFullscreenMotion motion = new StageFullscreenMotion();
+        motion.snap(true);
+        assertFalse(motion.active());
+        assertEquals(1, motion.progress(), 0);
+
+        motion.begin(false, 0, 0, 8, 420);
+        motion.layoutApplied(motion.shiftY(24), 56, 400);
+        assertEquals(1, motion.progress(), 0);
+        assertTrue(motion.step(.016));
+        assertTrue(motion.progress() < 1f);
+        for (int frame = 0; frame < 120 && motion.active(); frame++) motion.step(.016);
+        assertFalse(motion.active());
+        assertEquals(0, motion.progress(), 0);
+    }
 }

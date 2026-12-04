@@ -100,4 +100,24 @@ public class StagePresentationTest {
         presentation.setWorkspaceFullscreen(true);
         assertFalse(presentation.takePrimaryCanvasRequest());
     }
+
+    @Test public void userLeavePreparesBackgroundHandoffOnlyWhenLeavingOrdinaryStage() {
+        assertTrue(StagePresentation.shouldPrepareBackgroundHandoff(false, true, false, false, false, false));
+        assertFalse(StagePresentation.shouldPrepareBackgroundHandoff(true, true, false, false, false, false));
+        assertFalse(StagePresentation.shouldPrepareBackgroundHandoff(false, false, false, false, false, false));
+        assertFalse(StagePresentation.shouldPrepareBackgroundHandoff(false, true, true, false, false, false));
+        assertFalse(StagePresentation.shouldPrepareBackgroundHandoff(false, true, false, true, false, false));
+        assertFalse(StagePresentation.shouldPrepareBackgroundHandoff(false, true, false, false, true, false));
+        assertFalse(StagePresentation.shouldPrepareBackgroundHandoff(false, true, false, false, false, true));
+    }
+
+    @Test public void localSoftKeyboardReducesCardCornerRadiusWithoutAlteringFullscreenOrSideCards() {
+        assertEquals(18, StagePresentation.cardCornerRadiusDp(false, false, true, false));
+        assertEquals(4, StagePresentation.cardCornerRadiusDp(false, false, true, true));
+        assertEquals(0, StagePresentation.cardCornerRadiusDp(false, true, true, true));
+        assertEquals(14, StagePresentation.cardCornerRadiusDp(false, false, false, false));
+        assertEquals(14, StagePresentation.cardCornerRadiusDp(false, false, false, true));
+        assertEquals(10, StagePresentation.cardCornerRadiusDp(true, false, false, false));
+        assertEquals(4, StagePresentation.cardCornerRadiusDp(true, false, false, true));
+    }
 }

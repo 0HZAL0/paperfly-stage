@@ -102,7 +102,7 @@ final class LocalAdbDiscovery {
         boolean localAddress=false;for(InetAddress address:addresses)if(isLocal(address)){localAddress=true;break;}
         String model=attribute(info,"name"),api=attribute(info,"api");
         boolean accepted=AdbEndpointIdentity.local(localAddress,Build.MODEL,Build.VERSION.SDK_INT,model,api);
-        catalog.update(item.key,item.token,info.getPort(),accepted);
+        catalog.update(item.key,item.token,info.getPort(),localAddress,accepted);
         // A few private, bounded diagnostic fields explain rejected candidates; never pairing codes or keys.
         String observation="port="+info.getPort()+" model="+model+" api="+api+" local_address="+localAddress+" accepted="+accepted;
         if(!observation.equals(observations.get(item.key))){
@@ -116,7 +116,16 @@ final class LocalAdbDiscovery {
         return value==null?null:new String(value,0,Math.min(value.length,256),java.nio.charset.StandardCharsets.UTF_8).replace('\n',' ').replace('\r',' ');}
     private boolean isLocal(InetAddress address){
         if(address==null)return false;if(address.isLoopbackAddress())return true;
-        try{return NetworkInterface.getByInetAddress(address)!=null;}catch(Exception ignored){return false;}
+        try{
+            if(NetworkInterface.getByInetAddress(address)!=null)return true;
+            byte[] target=address.getAddress();
+            Enumeration<NetworkInterface> interfaces=NetworkInterface.getNetworkInterfaces();
+            while(interfaces!=null&&interfaces.hasMoreElements()){
+                Enumeration<InetAddress> addrs=interfaces.nextElement().getInetAddresses();
+                while(addrs.hasMoreElements())if(Arrays.equals(target,addrs.nextElement().getAddress()))return true;
+            }
+            return false;
+        }catch(Exception ignored){return false;}
     }
     private void publish(){int[] pairing=catalog.ports(true);listener.changed(pairing.length==0?0:pairing[0],catalog.connections());}
 }

@@ -104,6 +104,7 @@ public final class StageMenuPresentationTest {
             StageMenuPresentation.Row row=row(presentation,command);
             assertTrue(row.accentBackground());
             assertEquals(WorkbenchUi.ACCENT,row.backgroundColor());
+            assertEquals(0x66ffffff,row.borderColor());
             assertEquals(WorkbenchUi.ON_ACCENT,row.iconColor());
             assertEquals(WorkbenchUi.ON_ACCENT,row.labelColor());
         }
@@ -114,6 +115,7 @@ public final class StageMenuPresentationTest {
         for(StageMenuPresentation.Row row:presentation.topRows()) {
             assertFalse(row.accentBackground());
             assertEquals(WorkbenchUi.TILE,row.backgroundColor());
+            assertEquals(WorkbenchUi.LINE,row.borderColor());
             assertEquals(WorkbenchUi.ACCENT,row.iconColor());
             assertEquals(WorkbenchUi.INK,row.labelColor());
         }
@@ -124,6 +126,7 @@ public final class StageMenuPresentationTest {
                 "工作台全屏",true,true,false);
         assertFalse(row.accentBackground());
         assertEquals(WorkbenchUi.TILE,row.backgroundColor());
+        assertEquals(WorkbenchUi.LINE,row.borderColor());
         assertEquals(WorkbenchUi.ACCENT,row.iconColor());
         assertEquals(WorkbenchUi.INK,row.labelColor());
     }

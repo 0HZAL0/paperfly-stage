@@ -32,34 +32,98 @@ final class LiveDisplay {
                 optionalFlag(displayManagerClass, "VIRTUAL_DISPLAY_FLAG_OWN_FOCUS"));
     }
 
+    static float resolveRefreshRate(float activeRefreshRate, float[] supportedRefreshRates) {
+        float best = activeRefreshRate > 0f ? activeRefreshRate : 0f;
+        if (supportedRefreshRates != null) {
+            for (float rate : supportedRefreshRates) {
+                if (rate > best) best = rate;
+            }
+        }
+        return best;
+    }
+
+    static float preferredRefreshRate(Display display) {
+        if (display == null) return 0f;
+        Display.Mode current = display.getMode();
+        Display.Mode[] modes = display.getSupportedModes();
+        float[] rates = new float[modes == null ? 0 : modes.length];
+        int count = 0;
+        if (modes != null) {
+            for (Display.Mode mode : modes) {
+                if (current == null || (mode.getPhysicalWidth() == current.getPhysicalWidth()
+                        && mode.getPhysicalHeight() == current.getPhysicalHeight())) {
+                    rates[count++] = mode.getRefreshRate();
+                }
+            }
+        }
+        if (count == 0) return resolveRefreshRate(display.getRefreshRate(), null);
+        return resolveRefreshRate(display.getRefreshRate(), java.util.Arrays.copyOf(rates, count));
+    }
+
+    static float hostRefreshRate(DisplayManager manager) {
+        if (manager == null) return 0f;
+        return preferredRefreshRate(manager.getDisplay(Display.DEFAULT_DISPLAY));
+    }
+
     static VirtualDisplay create(DisplayManager manager, String packageName, int width, int height,
             int density, Surface surface, int flags) {
+        boolean ignoreSize = Build.VERSION.SDK_INT >= 36 && LiveCanvasPolicy.ignoreActivitySizeRestrictions(
+                Build.MANUFACTURER, Build.DEVICE, Build.VERSION.SDK_INT, packageName);
+        return create(manager, packageName, width, height, density, surface, flags, ignoreSize);
+    }
+
+    static VirtualDisplay create(DisplayManager manager, String packageName, int width, int height,
+            int density, Surface surface, int flags, boolean ignoreSizeRestrictions) {
         String name = "OpenWorkbench " + packageName;
-        if (Build.VERSION.SDK_INT >= 36 && LiveCanvasPolicy.ignoreActivitySizeRestrictions(Build.MANUFACTURER, Build.DEVICE,
-                Build.VERSION.SDK_INT, packageName)) {
+        float refreshRate = Build.VERSION.SDK_INT >= 34 ? hostRefreshRate(manager) : 0f;
+        boolean ignoreSize = Build.VERSION.SDK_INT >= 36 && ignoreSizeRestrictions;
+        if (Build.VERSION.SDK_INT >= 34) {
             try {
-                // Android's optional setting is scoped to this trusted virtual display and
-                // must be enabled at creation, before the task reports its first configuration.
-                VirtualDisplayConfig.Builder builder = new VirtualDisplayConfig.Builder(name, width, height, density)
-                        .setFlags(flags).setSurface(surface);
-                VirtualDisplayConfig.Builder.class.getMethod("setIgnoreActivitySizeRestrictions", boolean.class)
-                        .invoke(builder, true);
-                VirtualDisplay display = manager.createVirtualDisplay(builder.build());
+                VirtualDisplay display = createWithConfig(manager, name, width, height, density, surface,
+                        flags, refreshRate, ignoreSize);
                 if (display != null) return display;
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
-                Log.d("WorkbenchLive", "Per-display size compatibility unavailable", unavailable);
+            } catch (SecurityException denied) {
+                int ordinaryFlags = stripOptionalFlags(flags);
+                if (ordinaryFlags == flags) throw denied;
+                Log.i("WorkbenchLive", "Using ordinary virtual display after optional flags were denied");
+                VirtualDisplay fallback = createWithConfig(manager, name, width, height, density, surface,
+                        ordinaryFlags, refreshRate, false);
+                if (fallback != null) return fallback;
             }
         }
         try {
             return manager.createVirtualDisplay(name, width, height, density, surface, flags);
         } catch (SecurityException denied) {
             // Some Android releases expose these flags but do not grant them to shell.
-            int ordinaryFlags = flags & ~(optionalFlag(DisplayManager.class, "VIRTUAL_DISPLAY_FLAG_TRUSTED")
-                    | optionalFlag(DisplayManager.class, "VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP"));
+            int ordinaryFlags = stripOptionalFlags(flags);
             if (ordinaryFlags == flags) throw denied;
             Log.i("WorkbenchLive", "Using ordinary virtual display after optional flags were denied");
             return manager.createVirtualDisplay(name, width, height, density, surface, ordinaryFlags);
         }
+    }
+
+    private static int stripOptionalFlags(int flags) {
+        return flags & ~(optionalFlag(DisplayManager.class, "VIRTUAL_DISPLAY_FLAG_TRUSTED")
+                | optionalFlag(DisplayManager.class, "VIRTUAL_DISPLAY_FLAG_OWN_DISPLAY_GROUP"));
+    }
+
+    private static VirtualDisplay createWithConfig(DisplayManager manager, String name, int width, int height,
+            int density, Surface surface, int flags, float refreshRate, boolean ignoreSize) {
+        if (Build.VERSION.SDK_INT < 34) return null;
+        VirtualDisplayConfig.Builder builder = new VirtualDisplayConfig.Builder(name, width, height, density)
+                .setFlags(flags).setSurface(surface);
+        if (refreshRate > 0f) builder.setRequestedRefreshRate(refreshRate);
+        if (ignoreSize) {
+            try {
+                // Android's optional setting is scoped to this trusted virtual display and
+                // must be enabled at creation, before the task reports its first configuration.
+                VirtualDisplayConfig.Builder.class.getMethod("setIgnoreActivitySizeRestrictions", boolean.class)
+                        .invoke(builder, true);
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                Log.d("WorkbenchLive", "Per-display size compatibility unavailable", unavailable);
+            }
+        }
+        return manager.createVirtualDisplay(builder.build());
     }
 
     static boolean isTrusted(VirtualDisplay display) {
