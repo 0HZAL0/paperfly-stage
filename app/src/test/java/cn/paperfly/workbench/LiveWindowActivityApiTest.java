@@ -13,6 +13,7 @@ public class LiveWindowActivityApiTest {
         assertSynchronizedInstanceMethod(type.getDeclaredMethod("keyEvent",int.class,keyEvent));
         assertSynchronizedInstanceMethod(type.getDeclaredMethod("setLiveWindowsActive",int[].class,boolean.class));
         assertSynchronizedInstanceMethod(type.getDeclaredMethod("setStagePresented",boolean.class));
+        assertSynchronizedInstanceMethod(type.getDeclaredMethod("reconcileStage",boolean.class));
         assertSynchronizedInstanceMethod(type.getDeclaredMethod("rebind",String.class,Class.forName("android.view.Surface")));
         assertSynchronizedInstanceMethod(type.getDeclaredMethod("remove",int.class));
     }

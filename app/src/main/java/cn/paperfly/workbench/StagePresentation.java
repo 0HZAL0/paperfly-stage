@@ -16,6 +16,9 @@ final class StagePresentation {
         // ZUXOS can freeze the host while its virtual displays still write to its buffers.
         return LiveCanvasPolicy.lenovoY700Gen4OnApi36(manufacturer,device,sdk);
     }
+    static boolean reclaimTasksAfterStop(boolean ending,boolean started,boolean changingConfigurations) {
+        return !ending&&started&&!changingConfigurations;
+    }
     boolean immersive() { return workspaceFullscreen; }
     boolean showsDock() { return !workspaceFullscreen; }
     boolean parallelMode() { return parallelMode; }
@@ -72,7 +75,7 @@ final class StagePresentation {
         return true;
     }
     static float previewAlpha(float gestureAlpha,boolean visible,boolean iconCard,boolean activityPaused) { return visible&&!iconCard?gestureAlpha:0; }
-    static boolean showsPauseBadge(boolean visible,boolean side,boolean iconCard,boolean activityPaused) { return visible&&side&&!iconCard&&activityPaused; }
+    static boolean describesRailPause(boolean visible,boolean side,boolean iconCard,boolean activityPaused) { return visible&&side&&!iconCard&&activityPaused; }
     void deferPrimaryCanvas(boolean wasPrimary) {
         if(workspaceFullscreen&&!wasPrimary)primaryCanvasRequested=true;
     }

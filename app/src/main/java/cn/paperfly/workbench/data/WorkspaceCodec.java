@@ -23,7 +23,7 @@ import java.util.UUID;
 
 /** Versioned local format. New fields require a schema migration, not silent fallback. */
 public final class WorkspaceCodec {
-    public static final int SCHEMA_VERSION = 11;
+    public static final int SCHEMA_VERSION = 12;
 
     public WorkspaceLibrary decode(String json) throws IOException {
         try {
@@ -35,7 +35,10 @@ public final class WorkspaceCodec {
             for (int i = 0; i < items.length(); i++) saved.add(readDefinition(items.getJSONObject(i),version));
             Map<String, WorkspaceLibrary.PortraitChoice> choices = version >= 11
                     ? readPortraitChoices(root.getJSONObject("portraitChoices")) : Collections.emptyMap();
-            return new WorkspaceLibrary(readDefinition(root.getJSONObject("current"),version), saved, choices);
+            Object autoImport = version >= 12 ? root.get("autoImportRecentApps") : false;
+            if (!(autoImport instanceof Boolean)) throw new IllegalArgumentException("Invalid automatic import setting");
+            return new WorkspaceLibrary(readDefinition(root.getJSONObject("current"),version), saved, choices,
+                    (Boolean) autoImport);
         } catch (JSONException | IllegalArgumentException error) {
             throw new IOException("工作台配置无法读取，原文件已保留", error);
         }
@@ -50,7 +53,7 @@ public final class WorkspaceCodec {
                 choices.put(entry.getKey(), entry.getValue().name());
             return new JSONObject().put("schemaVersion", SCHEMA_VERSION)
                     .put("current", writeDefinition(library.current)).put("saved", saved)
-                    .put("portraitChoices", choices).toString();
+                    .put("portraitChoices", choices).put("autoImportRecentApps", library.autoImportRecentApps).toString();
         } catch (JSONException error) { throw new IOException("工作台配置无法保存", error); }
     }
 

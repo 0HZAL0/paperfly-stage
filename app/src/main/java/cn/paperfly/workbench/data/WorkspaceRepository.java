@@ -3,6 +3,7 @@ package cn.paperfly.workbench.data;
 import cn.paperfly.workbench.model.WorkspaceDefinition;
 import cn.paperfly.workbench.model.WorkspaceLibrary;
 import java.io.IOException;
+import java.util.List;
 
 /** Synchronous, serialized repository. The Android facade runs all calls on its storage executor. */
 public final class WorkspaceRepository {
@@ -36,7 +37,15 @@ public final class WorkspaceRepository {
         commit(updated);
         return library;
     }
-    public synchronized WorkspaceDefinition enterRecent(java.util.List<String> components)throws IOException{
+    public synchronized WorkspaceLibrary setAutoImportRecentApps(boolean enabled) throws IOException {
+        commit(load().withAutoImportRecentApps(enabled));
+        return library;
+    }
+    synchronized WorkspaceDefinition enterRecentIfEnabled(List<String> components) throws IOException {
+        WorkspaceLibrary current = load();
+        return current.shouldAutoImportRecentApps() ? enterRecent(components) : current.current;
+    }
+    public synchronized WorkspaceDefinition enterRecent(List<String> components)throws IOException{
         WorkspaceDefinition current=cn.paperfly.workbench.model.RecentWorkspace.merge(load().current,components);
         saveCurrent(current);return current;
     }

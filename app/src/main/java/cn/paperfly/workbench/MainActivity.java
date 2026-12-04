@@ -74,7 +74,7 @@ public final class MainActivity extends Activity {
         getWindow().setStatusBarColor(paper);getWindow().setNavigationBarColor(paper);
         home=new HomeScreen(this,new HomeScreen.Actions(){
             public void resume(){enterWorkspace();}
-            public void recent(){enterRecent();}
+            public void recent(){enterRecent(false);}
             public void open(String id){openSet(id);}
             public void create(){createSet();}
             public void manage(){manageSets();}
@@ -116,7 +116,7 @@ public final class MainActivity extends Activity {
     private void enterWorkspace(){
         if(!active||!authorized||!workspaceLoaded||launching)return;
         route.stayHome();
-        if(library.current.cards.isEmpty())enterRecent();
+        if(library.shouldAutoImportRecentApps())enterRecent(true);
         else{launching=true;updateEnter();startStage();}
     }
     private void renderEntry(){
@@ -151,15 +151,19 @@ public final class MainActivity extends Activity {
         if(!authorized||!workspaceLoaded||!active||shortcutLoaded||shortcutId==null||launching)return;
         shortcutLoaded=true;openSet(shortcutId);
     }
-    private void enterRecent(){
+    private void enterRecent(boolean automatic){
         if(!active||launching||!authorized||!workspaceLoaded)return;
-        int request=++entryGeneration;launching=true;recentLoading=true;updateEnter();
+        int request=++entryGeneration;launching=true;recentLoading=!automatic;updateEnter();
         recentEntry.load(components->{
             if(!active||isFinishing()||isDestroyed()||request!=entryGeneration)return;
-            WorkspacePersistence.get(this).enterRecent(components,definition->{
+            WorkspacePersistence.get(this).enterRecent(components,automatic,definition->{
                 if(active&&!isFinishing()&&!isDestroyed()&&request==entryGeneration)startStage();
             },message->{if(request==entryGeneration)recentFailed(message);});
-        },message->{if(request==entryGeneration)recentFailed(message);});
+        },message->{
+            if(request!=entryGeneration)return;
+            if(automatic)startStage();
+            else recentFailed(message);
+        });
     }
     private void recentFailed(String message){
         launching=false;recentLoading=false;routingStage=false;route.stayHome();
@@ -180,10 +184,11 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);setIntent(intent);
+        entryGeneration++;recentEntry.cancel();
         shortcutId=intent.getStringExtra(WorkspaceShortcuts.EXTRA_ID);
         if(!intent.getBooleanExtra(EXTRA_SHOW_HOME,false)&&shortcutId==null&&StageActivity.resumeRetained(this)){resumingRetained=true;return;}
         resumingRetained=false;route.launch(intent.getBooleanExtra(EXTRA_SHOW_HOME,false));armAutoEntryFallback();
-        shortcutLoaded=false;launching=false;routingStage=false;
+        shortcutLoaded=false;launching=false;recentLoading=false;routingStage=false;
         workspaceLoaded=false;StageActivity.closeForLaunch();renderEntry();reloadLibrary();if(controller!=null)controller.refresh();
     }
     @Override protected void onStart(){
@@ -194,10 +199,22 @@ public final class MainActivity extends Activity {
     }
     private void reloadLibrary(){
         int generation=++loadGeneration;
-        WorkspacePersistence.get(this).library(loaded->{
+        WorkspacePersistence.get(this).library(loaded->showLibrary(generation,loaded),
+                message->{if(active&&!isFinishing()&&!isDestroyed()&&generation==loadGeneration){route.stayHome();home.error(message);workspaceLoaded=false;updateEnter();}});
+    }
+    private void showLibrary(int generation, WorkspaceLibrary loaded) {
+        if(!active||isFinishing()||isDestroyed()||generation!=loadGeneration)return;
+        library=loaded;home.library(loaded);workspaceLoaded=true;updateEnter();
+    }
+    private void setAutoImportRecentApps(boolean enabled) {
+        int generation=++loadGeneration;
+        workspaceLoaded=false;
+        updateEnter();
+        WorkspacePersistence.get(this).setAutoImportRecentApps(enabled,loaded->showLibrary(generation,loaded),message->{
             if(!active||isFinishing()||isDestroyed()||generation!=loadGeneration)return;
-            library=loaded;home.library(loaded);workspaceLoaded=true;updateEnter();
-        },message->{if(active&&!isFinishing()&&!isDestroyed()&&generation==loadGeneration){route.stayHome();home.error(message);workspaceLoaded=false;updateEnter();}});
+            Toast.makeText(this,message,Toast.LENGTH_LONG).show();
+            reloadLibrary();
+        });
     }
     private void createSet(){if(library!=null)new ApplicationSetEditor(this,library.current.style,this::showDialog,this::reloadLibrary).display();}
     private void manageSets(){if(library!=null)new WorkspaceManager(this,library.current,this::showDialog,definition->{
@@ -222,6 +239,11 @@ public final class MainActivity extends Activity {
     private void openActivation(){startActivity(new Intent(this,WirelessActivationActivity.class));}
     private void helpPanel(){
         WorkbenchDialog dialog=new WorkbenchDialog(this,"帮助与设置","开放工作台 · "+BuildConfig.VERSION_NAME,400);
+        if(workspaceLoaded){
+            boolean enabled=library.autoImportRecentApps;
+            dialog.switchRow(WorkbenchIcon.Kind.APPS,getString(R.string.home_auto_import_recent),
+                    getString(R.string.home_auto_import_recent_detail),enabled,()->setAutoImportRecentApps(!enabled));
+        }
         String updateSource=UpdateClient.usesGitHub()?"从 GitHub 检查并安装新版本":"从 NAS 检查并安装新版本";
         dialog.row(WorkbenchIcon.Kind.NEXT,"软件更新",updateSource,true,false,()->{dialog.dismiss();startActivity(new Intent(this,SoftwareUpdateActivity.class));});
         dialog.row(WorkbenchIcon.Kind.CHECK,authorized?"连接状态":"激活工作台",authorized?"已连接，可查看激活设置":"在这台平板上完成，无需电脑",true,false,this::openActivation);

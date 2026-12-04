@@ -16,6 +16,7 @@ public final class WorkspaceLibrary {
     public final WorkspaceDefinition current;
     public final List<WorkspaceDefinition> saved;
     public final Map<String, PortraitChoice> portraitChoices;
+    public final boolean autoImportRecentApps;
 
     public WorkspaceLibrary(WorkspaceDefinition current, List<WorkspaceDefinition> saved) {
         this(current, saved, Collections.emptyMap());
@@ -23,6 +24,11 @@ public final class WorkspaceLibrary {
 
     public WorkspaceLibrary(WorkspaceDefinition current, List<WorkspaceDefinition> saved,
                             Map<String, PortraitChoice> portraitChoices) {
+        this(current, saved, portraitChoices, false);
+    }
+
+    public WorkspaceLibrary(WorkspaceDefinition current, List<WorkspaceDefinition> saved,
+                            Map<String, PortraitChoice> portraitChoices, boolean autoImportRecentApps) {
         if (!WorkspaceDefinition.CURRENT_ID.equals(current.id)) throw new IllegalArgumentException("Invalid draft ID");
         HashSet<String> ids = new HashSet<>();
         ids.add(current.id);
@@ -37,14 +43,23 @@ public final class WorkspaceLibrary {
             choices.put(entry.getKey(), entry.getValue());
         }
         this.portraitChoices = Collections.unmodifiableMap(choices);
+        this.autoImportRecentApps = autoImportRecentApps;
+    }
+
+    public boolean shouldAutoImportRecentApps() {
+        return autoImportRecentApps && current.cards.isEmpty();
+    }
+
+    public WorkspaceLibrary withAutoImportRecentApps(boolean enabled) {
+        return autoImportRecentApps == enabled ? this : new WorkspaceLibrary(current, saved, portraitChoices, enabled);
     }
 
     public WorkspaceLibrary withCurrent(WorkspaceDefinition draft) {
-        return new WorkspaceLibrary(draft, saved, portraitChoices);
+        return new WorkspaceLibrary(draft, saved, portraitChoices, autoImportRecentApps);
     }
 
     public WorkspaceLibrary withSaved(List<WorkspaceDefinition> recipes) {
-        return new WorkspaceLibrary(current, recipes, portraitChoices);
+        return new WorkspaceLibrary(current, recipes, portraitChoices, autoImportRecentApps);
     }
 
     /** Choices are shared across the draft and saved recipes. Null restores the undecided state. */
@@ -54,7 +69,7 @@ public final class WorkspaceLibrary {
         Map<String, PortraitChoice> choices = new LinkedHashMap<>(portraitChoices);
         if (choice == null) choices.remove(packageName);
         else choices.put(packageName, choice);
-        return new WorkspaceLibrary(current, saved, choices);
+        return new WorkspaceLibrary(current, saved, choices, autoImportRecentApps);
     }
 
     private static void validatePackageName(String packageName) {

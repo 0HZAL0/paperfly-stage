@@ -38,6 +38,11 @@ final class LiveTaskCompat {
     }
 
     List<Root> rootsOnDisplay(int displayId) throws ReflectiveOperationException {
+        if (legacy) {
+            List<Root> result = new ArrayList<>();
+            for (Root root : roots()) if (root.displayId == displayId) result.add(root);
+            return result;
+        }
         List<?> infos = (List<?>) method("getAllRootTaskInfosOnDisplay", int.class).invoke(manager, displayId);
         List<Root> result = new ArrayList<>(infos.size());
         for (Object info : infos) result.add(read(info, null, false));

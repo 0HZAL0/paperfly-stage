@@ -26,6 +26,8 @@ public class LiveTaskCompatTest {
 
         stack.taskIds[0] = 11;
         assertArrayEquals(new int[]{7}, root.children());
+        assertEquals(1, compat.rootsOnDisplay(3).size());
+        assertTrue(compat.rootsOnDisplay(0).isEmpty());
         compat.moveRootToDisplay(root, 0);
         assertEquals(7, manager.moved);
         assertEquals(0, manager.destination);
@@ -67,6 +69,8 @@ public class LiveTaskCompatTest {
         compat.moveRootToDisplay(root, 0);
         assertEquals(19, manager.moved);
         assertEquals(0, manager.destination);
+        assertEquals(1, compat.rootsOnDisplay(5).size());
+        assertTrue(compat.rootsOnDisplay(0).isEmpty());
         compat.focusDisplay(5, -1, 12);
         assertEquals(5, manager.requestedDisplay);
     }
@@ -96,6 +100,9 @@ public class LiveTaskCompatTest {
         final RootTaskInfo root = new RootTaskInfo();
         int moved, destination, requestedDisplay = -1;
         public List<RootTaskInfo> getAllRootTaskInfos() { return List.of(root); }
+        public List<RootTaskInfo> getAllRootTaskInfosOnDisplay(int displayId) {
+            return root.displayId == displayId ? List.of(root) : List.of();
+        }
         public RootTaskInfo getFocusedRootTaskInfo() { return root; }
         public void moveRootTaskToDisplay(int taskId, int displayId) { moved = taskId; destination = displayId; }
         public void focusTopTask(int displayId) { requestedDisplay = displayId; }
