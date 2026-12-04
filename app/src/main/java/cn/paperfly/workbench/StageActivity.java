@@ -91,7 +91,7 @@ public final class StageActivity extends Activity {
     private IWorkbenchService service;
     private FrameLayout scene;
     private InsetBackdropHost backdropHost;
-    private LinearLayout addCard;
+    private FrameLayout addCard;
     private SplitDivider splitDivider;
     private final ParallelSession parallelTiles=new ParallelSession();
     private ParallelDividers parallelDividers;
@@ -225,13 +225,12 @@ public final class StageActivity extends Activity {
                 WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
         toolbar=new StageControls(this,this::returnHome,this::windowMenu,()->applyAppearance(style,!parallelMode()));
         scene.addView(toolbar,new FrameLayout.LayoutParams(dp(190),dp(48),Gravity.TOP));toolbar.setTranslationZ(dp(30));
-        addCard=new LinearLayout(this);addCard.setOrientation(LinearLayout.VERTICAL);addCard.setGravity(Gravity.CENTER);
+        addCard=new FrameLayout(this);
         GradientDrawable addBackground=new GradientDrawable();addBackground.setColor(0x9616181d);addBackground.setCornerRadius(dp(18));
         addBackground.setStroke(Math.max(1,dp(1)),0x44ffffff,dp(6),dp(4));addCard.setBackground(addBackground);
         FrameLayout addBadge=new FrameLayout(this);addBadge.setBackground(WorkbenchUi.shape(this,0x24ffffff,20));
         addBadge.addView(WorkbenchUi.icon(this,WorkbenchIcon.Kind.PLUS,WorkbenchUi.ACCENT),new FrameLayout.LayoutParams(dp(20),dp(20),Gravity.CENTER));
-        addCard.addView(addBadge,new LinearLayout.LayoutParams(dp(38),dp(38)));
-        TextView addLabel=WorkbenchUi.text(this,"添加应用",11,WorkbenchUi.MUTED);addLabel.setGravity(Gravity.CENTER);addLabel.setPadding(0,dp(8),0,0);addCard.addView(addLabel);
+        addCard.addView(addBadge,new FrameLayout.LayoutParams(dp(38),dp(38),Gravity.CENTER));
         addCard.setContentDescription("添加应用卡片");addCard.setOnClickListener(v->pickApp());
         addCard.setOnTouchListener((v,e)->{handleRailTouch(null,e,true);return true;});
         scene.addView(addCard,new FrameLayout.LayoutParams(dp(140),dp(100)));addCard.setTranslationZ(dp(4));
@@ -1252,7 +1251,6 @@ public final class StageActivity extends Activity {
         StageLayout.Bounds card=target(Math.max(1,slots.size()));
         FrameLayout.LayoutParams layout=(FrameLayout.LayoutParams)addCard.getLayoutParams();int width=Math.max(1,Math.round(card.width())),height=Math.max(1,Math.round(card.height()));
         if(layout.width!=width||layout.height!=height){layout.width=width;layout.height=height;addCard.setLayoutParams(layout);}
-        addCard.getChildAt(1).setVisibility(iconRail()?View.GONE:View.VISIBLE);
         addCardPose.apply(addCard,card.left,card.top,1,width,sideTilt(),presentedPerspectiveHorizon());
         int top=Math.max(0,Math.min(height,(int)Math.ceil(presentedRailTop()-card.top))),bottom=Math.max(top,Math.min(height,(int)Math.floor(presentedRailBottom()-card.top)));
         addCard.setClipBounds(new android.graphics.Rect(0,top,width,bottom));addCard.setVisibility(bottom>top?View.VISIBLE:View.INVISIBLE);
