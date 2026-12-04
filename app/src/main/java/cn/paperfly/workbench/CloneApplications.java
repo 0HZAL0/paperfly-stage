@@ -100,11 +100,30 @@ final class CloneApplications {
         for (Object info : (List<?>) value) {
             int id = info.getClass().getField("id").getInt(info);
             int flags = info.getClass().getField("flags").getInt(info);
-            if (!CloneUserPolicy.isClone(ownerUser, id, flags)) continue;
-            Object name = info.getClass().getField("name").get(info);
-            result.add(new Profile(id, name == null || name.toString().trim().isEmpty() ? "分身" : name.toString()));
+            String userType = optionalStringField(info, "userType");
+            String rawName = optionalStringField(info, "name");
+            int profileGroupId = optionalIntField(info, "profileGroupId", CloneUserPolicy.NO_PROFILE_GROUP_ID);
+            if (!CloneUserPolicy.isClone(ownerUser, id, flags, userType, rawName, profileGroupId)) continue;
+            result.add(new Profile(id, CloneUserPolicy.displayName(rawName)));
         }
         return result;
+    }
+
+    private static String optionalStringField(Object target, String fieldName) {
+        try {
+            Object value = target.getClass().getField(fieldName).get(target);
+            return value == null ? null : value.toString();
+        } catch (ReflectiveOperationException ignored) {
+            return null;
+        }
+    }
+
+    private static int optionalIntField(Object target, String fieldName, int fallback) {
+        try {
+            return target.getClass().getField(fieldName).getInt(target);
+        } catch (ReflectiveOperationException ignored) {
+            return fallback;
+        }
     }
 
     @SuppressWarnings("unchecked")
