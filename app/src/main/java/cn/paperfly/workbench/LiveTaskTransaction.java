@@ -46,4 +46,22 @@ final class LiveTaskTransaction {
     }
 
     void apply(Object transaction) throws ReflectiveOperationException { apply.invoke(organizer, transaction); }
+
+    void show(Object token, boolean withTransition) throws ReflectiveOperationException {
+        Object transaction = create();
+        setHidden(transaction, token, false);
+        if (withTransition) {
+            try {
+                Class<?> windowManager = Class.forName("android.view.WindowManager");
+                int toFront = windowManager.getField("TRANSIT_TO_FRONT").getInt(null);
+                organizer.getClass().getMethod("startNewTransition", int.class, transactionType)
+                        .invoke(organizer, toFront, transaction);
+                return;
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+                // A vendor rejection must never leave the task forced hidden.
+                android.util.Log.w("WorkbenchLive", "Task reveal transition unavailable", unavailable);
+            }
+        }
+        apply(transaction);
+    }
 }

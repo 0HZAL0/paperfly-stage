@@ -30,5 +30,7 @@ interface IWorkbenchService {
     Bundle liveActivityLayout(int displayId, IBinder session) = 23;
     Bundle resizeLiveWindowForFullscreen(int displayId, int width, int height, int density, IBinder session) = 21;
     Bundle setLiveStagePresented(boolean presented, IBinder session) = 25;
+    boolean recoverLiveWindowFrame(int displayId, IBinder session) = 26;
+    Bundle reconcileLiveStage(boolean snapshotOnly, IBinder session) = 27;
     void destroy() = 16777114;
 }

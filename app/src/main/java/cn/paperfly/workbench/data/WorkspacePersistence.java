@@ -49,10 +49,15 @@ public final class WorkspacePersistence {
                                   Consumer<WorkspaceLibrary> done, Consumer<String> failed) {
         submit(() -> repository.setPortraitChoice(packageName, choice), done, failed);
     }
+    public void setAutoImportRecentApps(boolean enabled, Consumer<WorkspaceLibrary> done, Consumer<String> failed) {
+        submit(() -> repository.setAutoImportRecentApps(enabled), done, failed);
+    }
     public void saveAs(WorkspaceDefinition current,String name,Consumer<WorkspaceDefinition> done,Consumer<String> failed){submit(()->repository.saveAs(current,name),done,failed);}
     public void activate(String id,Consumer<WorkspaceDefinition> done,Consumer<String> failed){submit(()->repository.activate(id),done,failed);}
-    public void enterRecent(java.util.List<String> components,Consumer<WorkspaceDefinition> done,Consumer<String> failed){
-        java.util.List<String> copy=new java.util.ArrayList<>(components);submit(()->repository.enterRecent(copy),done,failed);
+    public void enterRecent(java.util.List<String> components, boolean automatic,
+                            Consumer<WorkspaceDefinition> done, Consumer<String> failed) {
+        java.util.List<String> copy = new java.util.ArrayList<>(components);
+        submit(() -> automatic ? repository.enterRecentIfEnabled(copy) : repository.enterRecent(copy), done, failed);
     }
     public void rename(String id,String name,Runnable done,Consumer<String> failed){submit(()->{repository.rename(id,name);return true;},v->done.run(),failed);}
     public void overwrite(String id,WorkspaceDefinition current,Runnable done,Consumer<String> failed){submit(()->{repository.overwrite(id,current);return true;},v->done.run(),failed);}

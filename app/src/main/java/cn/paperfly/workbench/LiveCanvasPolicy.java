@@ -12,15 +12,23 @@ final class LiveCanvasPolicy {
     }
     static boolean stableCanvasAllowed(String manufacturer,String device,int sdk,String packageName) {
         if(sdk<31)return false;
-        if("lenovo".equalsIgnoreCase(manufacturer)&&"TB710FU".equalsIgnoreCase(device)&&sdk==35)return false;
-        if("honor".equalsIgnoreCase(manufacturer)&&sdk==37)return false;
-        if("xiaomi".equalsIgnoreCase(manufacturer)
-                &&("violin".equalsIgnoreCase(device)||"dali".equalsIgnoreCase(device))
-                &&sdk==37)return false;
-        // On this ZUXOS build the ordinary Bilibili player positions chapters using
-        // the display geometry. Keep that geometry equal to its rendered canvas.
-        return !lenovoY700Gen4OnApi36(manufacturer,device,sdk)||!"tv.danmaku.bili".equals(packageName);
+        // Stable canvas requires a custom TaskDisplayArea plus physical-display fallback IME,
+        // which breaks soft keyboard visibility across HyperOS 4, MagicOS, and other OEM builds.
+        // Default to ordinary VirtualDisplay (1:1 native pixels + local IME), and only enable
+        // stable canvas on combinations verified to keep fallback IME reliable.
+        if("lenovo".equalsIgnoreCase(manufacturer)&&sdk==36) {
+            if("TB323FU".equalsIgnoreCase(device))return true;
+            // On this ZUXOS build the ordinary Bilibili player positions chapters using
+            // the display geometry. Keep that geometry equal to its rendered canvas.
+            if("TB322FC".equalsIgnoreCase(device))return !"tv.danmaku.bili".equals(packageName);
+        }
+        return false;
     }
+
+    static boolean needsTaskRevealTransition(String manufacturer, String device, int sdk) {
+        return sdk == 37 && "xiaomi".equalsIgnoreCase(manufacturer) && "piano".equalsIgnoreCase(device);
+    }
+
     static boolean lenovoY700Gen4OnApi36(String manufacturer,String device,int sdk) {
         return sdk==36&&"lenovo".equalsIgnoreCase(manufacturer)&&"TB322FC".equalsIgnoreCase(device);
     }

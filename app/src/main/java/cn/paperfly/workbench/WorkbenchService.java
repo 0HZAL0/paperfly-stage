@@ -139,6 +139,14 @@ public class WorkbenchService extends IWorkbenchService.Stub {
         try{liveEngine.focus(displayId);}finally{Binder.restoreCallingIdentity(identity);}
     }
 
+    @Override public synchronized boolean recoverLiveWindowFrame(int displayId, IBinder token) {
+        checkCaller();
+        if (token == null || !token.equals(session)) return false;
+        long identity = Binder.clearCallingIdentity();
+        try { return liveEngine.recoverFirstFrame(displayId); }
+        finally { Binder.restoreCallingIdentity(identity); }
+    }
+
     @Override public synchronized String closeLiveStage(IBinder token) {
         checkCaller();
         if (token == null || !token.equals(session)) return "会话已结束";
@@ -217,6 +225,25 @@ public class WorkbenchService extends IWorkbenchService.Stub {
         long identity = Binder.clearCallingIdentity();
         try {
             return liveEngine.setStagePresented(presented);
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
+    @Override public synchronized Bundle reconcileLiveStage(boolean snapshotOnly, IBinder token) {
+        checkCaller();
+        if (token == null || (session != null && !token.equals(session)))
+            throw new SecurityException("工作台会话已结束");
+        if (session == null) {
+            Bundle result = new Bundle();
+            result.putBoolean("success", true);
+            result.putIntArray("reclaimedDisplays", new int[0]);
+            result.putIntArray("failedDisplays", new int[0]);
+            return result;
+        }
+        long identity = Binder.clearCallingIdentity();
+        try {
+            return liveEngine.reconcileStage(snapshotOnly);
         } finally {
             Binder.restoreCallingIdentity(identity);
         }

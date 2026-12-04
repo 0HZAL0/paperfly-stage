@@ -93,8 +93,10 @@ final class RecentTaskAccess {
         Object token=source.token;
         if(token==null)throw new IllegalStateException("后台任务令牌不可用");
         LiveTaskTransaction transactions = new LiveTaskTransaction();
-        boolean moveThroughDisplay=area==null||LiveCanvasPolicy.lenovoY700Gen4OnApi36(
+        boolean moveThroughDisplay=area==null||requireEmpty||LiveCanvasPolicy.lenovoY700Gen4OnApi36(
                 Build.MANUFACTURER,Build.DEVICE,Build.VERSION.SDK_INT);
+        boolean transitionReveal = area == null && LiveCanvasPolicy.needsTaskRevealTransition(
+                Build.MANUFACTURER, Build.DEVICE, Build.VERSION.SDK_INT);
         TaskRestore.run(new TaskRestore.Backend(){
             private boolean moved;
 
@@ -109,7 +111,7 @@ final class RecentTaskAccess {
                     // Let WindowManager perform the cross-display move before attaching the
                     // root to our area, so ZUXOS can update its per-display window decorations.
                     tasks.moveRootToDisplay(fresh,display);
-                    if(area!=null){
+                    if (area != null || transitionReveal) {
                         boolean arrived=false;
                         for(LiveTaskCompat.Root root:tasks.rootsOnDisplay(display)){
                             if(root.id==id&&root.userId==ownerUser&&token.equals(root.token)
@@ -119,13 +121,16 @@ final class RecentTaskAccess {
                             }
                         }
                         if(!arrived)throw new IllegalStateException("移动后无法核实后台任务");
-                        area.attach(token);
+                        if (area != null) area.attach(token);
                     }
                 }else area.attach(token);
                 moved = true;
             }
-            @Override public void show()throws Exception{
-                if (!moved || !remainHidden) visibility(false);
+            @Override public void show() throws Exception {
+                if (!moved || !remainHidden) {
+                    // Only reveal through a transition after this task has reached our display.
+                    transactions.show(token, moved && transitionReveal);
+                }
             }
             private void visibility(boolean hidden)throws Exception{
                 Object transaction = transactions.create();

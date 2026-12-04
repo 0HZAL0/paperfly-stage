@@ -74,11 +74,14 @@ public class WorkspaceRepositoryTest {
     @Test public void corruptOrFutureFilesAreNeverReplacedWithLegacyOrEmptyData() throws Exception {
         String valid=codec.encode(codec.migrateLegacy("[]"));
         JSONObject missingCurrent=new JSONObject(valid);missingCurrent.remove("current");
+        JSONObject missingAutoImport=new JSONObject(valid);missingAutoImport.remove("autoImportRecentApps");
         for(String invalid:Arrays.asList("broken",new JSONObject(valid).put("schemaVersion",99).toString(),
-                missingCurrent.toString())) {
+                missingCurrent.toString(),missingAutoImport.toString(),
+                new JSONObject(valid).put("autoImportRecentApps","true").toString())) {
             Disk disk=new Disk();disk.document=invalid;WorkspaceRepository repo=new WorkspaceRepository(disk);
             assertThrows(IOException.class,repo::load);
             assertThrows(IOException.class,()->repo.saveCurrent(codec.migrateLegacy("[]").current));
+            assertThrows(IOException.class,()->repo.setAutoImportRecentApps(true));
             assertEquals(invalid,disk.document);assertEquals(0,disk.writes);
         }
     }
@@ -199,11 +202,74 @@ public class WorkspaceRepositoryTest {
         disk.fail = false;
         assertTrue(repo.load().portraitChoices.isEmpty());
         JSONObject migrated = new JSONObject(disk.document);
-        assertEquals(11, migrated.getInt("schemaVersion"));
+        assertEquals(WorkspaceCodec.SCHEMA_VERSION, migrated.getInt("schemaVersion"));
         assertEquals(0, migrated.getJSONObject("portraitChoices").length());
         assertEquals(old.getJSONObject("current").toString(), migrated.getJSONObject("current").toString());
         assertEquals(old.getJSONArray("saved").toString(), migrated.getJSONArray("saved").toString());
         assertEquals(1, disk.writes);
+    }
+
+    @Test public void schemaElevenDisablesAutomaticImportAndPreservesCardsRecipesAndPortraitChoices() throws Exception {
+        Disk disk = new Disk();
+        WorkspaceLibrary initial = codec.migrateLegacy(disk.legacy);
+        WorkspaceDefinition saved = initial.current.named("preset", "原来的组合");
+        WorkspaceLibrary oldLibrary = initial.withSaved(Collections.singletonList(saved))
+                .withPortraitChoice("a", WorkspaceLibrary.PortraitChoice.PORTRAIT);
+        JSONObject old = cn.paperfly.workbench.LegacyWorkspaceFixture.downgrade(new JSONObject(codec.encode(oldLibrary)), 11);
+        disk.document = old.toString();
+
+        WorkspaceLibrary migrated = new WorkspaceRepository(disk).load();
+
+        assertFalse(migrated.autoImportRecentApps);
+        assertEquals(oldLibrary.portraitChoices, migrated.portraitChoices);
+        JSONObject rewritten = new JSONObject(disk.document);
+        assertEquals(12, rewritten.getInt("schemaVersion"));
+        assertFalse(rewritten.getBoolean("autoImportRecentApps"));
+        assertEquals(old.getJSONObject("current").toString(), rewritten.getJSONObject("current").toString());
+        assertEquals(old.getJSONArray("saved").toString(), rewritten.getJSONArray("saved").toString());
+    }
+
+    @Test public void automaticImportRequiresOptInAndAnEmptyDraft() throws Exception {
+        Disk disk = new Disk();
+        disk.legacy = "[]";
+        WorkspaceRepository repo = new WorkspaceRepository(disk);
+        WorkspaceDefinition empty = repo.load().current;
+        assertFalse(repo.load().shouldAutoImportRecentApps());
+        assertSame(empty, repo.enterRecentIfEnabled(Collections.singletonList("a/.Main")));
+
+        repo.setAutoImportRecentApps(true);
+        WorkspaceDefinition saved = repo.saveAs(empty, "空白组合");
+        repo.setPortraitChoice("a", WorkspaceLibrary.PortraitChoice.FOLLOW);
+        WorkspaceRepository reopened = new WorkspaceRepository(disk);
+        assertTrue(reopened.load().shouldAutoImportRecentApps());
+        WorkspaceDefinition imported = reopened.enterRecentIfEnabled(Collections.singletonList("a/.Main"));
+        assertEquals("a/a.Main", imported.cards.get(0).focusedWindowId);
+        assertSame(imported, reopened.enterRecentIfEnabled(Collections.singletonList("b/.Main")));
+        assertTrue(reopened.load().autoImportRecentApps);
+        assertEquals(saved.id, reopened.load().saved.get(0).id);
+        assertTrue(reopened.load().saved.get(0).cards.isEmpty());
+
+        reopened.setAutoImportRecentApps(false);
+        reopened.saveCurrent(empty);
+        WorkspaceRepository disabled = new WorkspaceRepository(disk);
+        assertFalse(disabled.load().autoImportRecentApps);
+        assertEquals(1, disabled.enterRecent(Collections.singletonList("b/.Main")).cards.size());
+    }
+
+    @Test public void failedAutomaticImportSettingWriteKeepsTheCommittedValueAndCanBeRetried() throws Exception {
+        Disk disk = new Disk();
+        WorkspaceRepository repo = new WorkspaceRepository(disk);
+        WorkspaceLibrary before = repo.setAutoImportRecentApps(true);
+        String source = disk.document;
+        disk.fail = true;
+
+        assertThrows(IOException.class, () -> repo.setAutoImportRecentApps(false));
+        assertEquals(source, disk.document);
+        assertSame(before, repo.load());
+
+        disk.fail = false;
+        repo.setAutoImportRecentApps(false);
+        assertFalse(new WorkspaceRepository(disk).load().autoImportRecentApps);
     }
 
     @Test public void portraitChoicesAreGlobalAcrossDraftAndRecipeWrites() throws Exception {

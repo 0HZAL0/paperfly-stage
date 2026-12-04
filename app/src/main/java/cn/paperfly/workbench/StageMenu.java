@@ -132,7 +132,9 @@ final class StageMenu {
             case WORKSPACE_FULLSCREEN:return new Action(WorkbenchIcon.Kind.FULLSCREEN,row.label,
                     parallelMode?(row.checked?"恢复顶部状态栏":"隐藏顶部状态栏"):(row.checked?"恢复 Dock 与普通布局":"收起 Dock，铺满主区"),
                     parallelMode?(row.checked?"已隐藏状态栏":"显示状态栏"):(row.checked?"已开启":"常规视图"),actions::fullscreen);
-            case RAIL_ACTIVITY:return new Action(WorkbenchIcon.Kind.LIVE,row.label,!row.enabled?"多任务模式无侧栏":row.checked?"侧栏持续显示实时画面":"暂停侧栏画面，点选时恢复",!row.enabled?"无侧栏":row.checked?"实时画面":"已暂停",actions::railActivity);
+            case RAIL_ACTIVITY:return new Action(WorkbenchIcon.Kind.LIVE,row.label,
+                    !row.enabled?"多任务模式无侧栏":row.checked?"侧栏画面持续更新，功耗增加":"暂停侧栏画面，降低功耗，点选时恢复",
+                    !row.enabled?"无侧栏":row.checked?"功耗增加":"降低功耗",actions::railActivity);
             case APPEARANCE:return new Action(WorkbenchIcon.Kind.APPEARANCE,row.label,"外观、背景与显示比例","定制样式",actions::appearance);
             case DOCK_SETTINGS:return new Action(WorkbenchIcon.Kind.DOCK,row.label,"固定与自动隐藏",actions::dock);
             case APP_COMBINATIONS:return new Action(WorkbenchIcon.Kind.COLLECTION,row.label,"保存与一键打开",actions::combinations);

@@ -9,8 +9,18 @@ public class StagePresentationTest {
     @Test public void backgroundSurfaceParkingMatchesTheVerifiedZuxosDevice() {
         assertTrue(StagePresentation.parkBackgroundSurfaces("LENOVO","TB322FC",36));
         assertFalse(StagePresentation.parkBackgroundSurfaces("Lenovo","TB323FU",36));
+        assertFalse(StagePresentation.parkBackgroundSurfaces("Lenovo","TB710FU",35));
+        assertFalse(StagePresentation.parkBackgroundSurfaces("Xiaomi","piano",37));
+        assertFalse(StagePresentation.parkBackgroundSurfaces("HONOR","HES-W00",37));
         assertFalse(StagePresentation.parkBackgroundSurfaces("Lenovo","TB322FC",35));
         assertFalse(StagePresentation.parkBackgroundSurfaces("Lenovo",null,36));
+    }
+
+    @Test public void taskReclaimAfterStopIsDeviceIndependentUnlessEndingOrRotating() {
+        assertTrue(StagePresentation.reclaimTasksAfterStop(false,true,false));
+        assertFalse(StagePresentation.reclaimTasksAfterStop(true,true,false));
+        assertFalse(StagePresentation.reclaimTasksAfterStop(false,false,false));
+        assertFalse(StagePresentation.reclaimTasksAfterStop(false,true,true));
     }
 
     @Test public void workspaceFullscreenIsTheOnlyImmersiveModeAndTransitionsAreIdempotent() {
@@ -60,11 +70,12 @@ public class StagePresentationTest {
         assertEquals(.73f,StagePresentation.previewAlpha(.73f,true,false,true),0);
     }
 
-    @Test public void pauseBadgeOnlyAppearsOnVisibleStandardPausedRailCards() {
-        assertTrue(StagePresentation.showsPauseBadge(true,true,false,true));
-        assertFalse(StagePresentation.showsPauseBadge(true,true,false,false));
-        assertFalse(StagePresentation.showsPauseBadge(true,false,false,true));
-        assertFalse(StagePresentation.showsPauseBadge(true,true,true,true));
+    @Test public void pauseDescriptionAppliesToVisibleStandardPausedRailCards() {
+        assertTrue(StagePresentation.describesRailPause(true,true,false,true));
+        assertFalse(StagePresentation.describesRailPause(false,true,false,true));
+        assertFalse(StagePresentation.describesRailPause(true,true,false,false));
+        assertFalse(StagePresentation.describesRailPause(true,false,false,true));
+        assertFalse(StagePresentation.describesRailPause(true,true,true,true));
     }
 
     @Test public void workspaceFullscreenCoalescesPrimarySwapsWithoutQueuingFocusChanges() {
