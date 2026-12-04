@@ -4,6 +4,8 @@ import org.json.*;
 public final class LegacyWorkspaceFixture {
  public static JSONObject downgrade(JSONObject root,int version)throws Exception{
   root.put("schemaVersion",version);
+  if(version<15)root.remove("displayProfiles");
+  if(version<14)root.remove("menuPreferences");
   if(version<12)root.remove("autoImportRecentApps");
   if(version<11)root.remove("portraitChoices");
   convert(root.getJSONObject("current"),version);JSONArray saved=root.getJSONArray("saved");for(int i=0;i<saved.length();i++)convert(saved.getJSONObject(i),version);return root;
@@ -23,6 +25,7 @@ public final class LegacyWorkspaceFixture {
   }
   JSONArray cards=definition.getJSONArray("cards");for(int i=0;i<cards.length();i++){
    JSONObject card=cards.getJSONObject(i);JSONArray targets=card.getJSONArray("apps");
+   if(version<13)for(int j=0;j<targets.length();j++)targets.getJSONObject(j).remove("userId");
    if(version<8){card.put("firstWeight",targets.length()==1?.5:card.getJSONObject("paneWeights").getDouble(targets.getJSONObject(0).getString("id")));card.remove("paneWeights");}
    if(version<6){JSONArray old=new JSONArray();for(int j=0;j<targets.length();j++)old.put(targets.getJSONObject(j).getString("component"));card.put("apps",old);card.put("focusedComponent",card.getString("focusedWindowId"));card.remove("focusedWindowId");}
   }

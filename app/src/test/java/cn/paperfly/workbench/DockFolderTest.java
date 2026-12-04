@@ -86,6 +86,20 @@ public class DockFolderTest {
         assertEquals("app:e", entries.get(6).key);
     }
 
+    @Test public void primaryDockShortcutNeverBindsToACloneWindow() {
+        WorkspaceOptions options = WorkspaceOptions.DEFAULT.pin("a/.Main", true);
+        List<DockModel.Entry> cloneOnly = DockModel.entries(options,
+                Collections.singletonList(new DockModel.Window(1, "a/.Main", 128)), Collections.emptyList());
+        assertEquals(-1, cloneOnly.get(0).id);
+        assertEquals("window:1", cloneOnly.get(1).key);
+
+        List<DockModel.Entry> both = DockModel.entries(options, Arrays.asList(
+                new DockModel.Window(1, "a/.Main", 128), new DockModel.Window(2, "a/.Main", 0)),
+                Collections.emptyList());
+        assertEquals(2, both.get(0).id);
+        assertEquals("window:1", both.get(1).key);
+    }
+
     @Test public void schemaNineMigrationPreservesBothListsAndRetriesAnUncommittedWrite() throws Exception {
         WorkspaceCodec codec = new WorkspaceCodec();
         WorkspaceDefinition existing = codec.migrateLegacy("[\"a/.Main\"]").current;

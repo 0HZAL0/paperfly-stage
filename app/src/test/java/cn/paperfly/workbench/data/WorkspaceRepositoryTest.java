@@ -223,10 +223,33 @@ public class WorkspaceRepositoryTest {
         assertFalse(migrated.autoImportRecentApps);
         assertEquals(oldLibrary.portraitChoices, migrated.portraitChoices);
         JSONObject rewritten = new JSONObject(disk.document);
-        assertEquals(12, rewritten.getInt("schemaVersion"));
+        assertEquals(WorkspaceCodec.SCHEMA_VERSION, rewritten.getInt("schemaVersion"));
         assertFalse(rewritten.getBoolean("autoImportRecentApps"));
         assertEquals(old.getJSONObject("current").toString(), rewritten.getJSONObject("current").toString());
         assertEquals(old.getJSONArray("saved").toString(), rewritten.getJSONArray("saved").toString());
+    }
+
+    @Test public void cloneUserIdentityRoundTripsAcrossCurrentAndSavedWorkspaces() throws Exception {
+        AppTarget primary = new AppTarget("com.tencent.mm/.ui.LauncherUI");
+        AppTarget clone = new AppTarget("com.tencent.mm/.ui.LauncherUI", 128);
+        WorkspaceDefinition current = new WorkspaceDefinition("current", "当前", Arrays.asList(
+                WorkspaceCard.single("primary-card", primary), WorkspaceCard.single("clone-card", clone)),
+                WorkspaceStyle.DEFAULT);
+        WorkspaceDefinition saved = current.named("saved", "分身组合");
+
+        WorkspaceLibrary reopened = codec.decode(codec.encode(new WorkspaceLibrary(current,
+                Collections.singletonList(saved))));
+        AppTarget restored = reopened.current.cards.get(1).apps.get(0);
+
+        assertEquals(128, restored.userId);
+        assertEquals(clone.id, restored.id);
+        assertEquals(clone.launchKey(), restored.launchKey());
+        assertEquals(0, reopened.current.cards.get(0).apps.get(0).userId);
+        assertEquals(128, reopened.saved.get(0).cards.get(1).apps.get(0).userId);
+        JSONObject encoded = new JSONObject(codec.encode(reopened));
+        assertEquals(WorkspaceCodec.SCHEMA_VERSION, encoded.getInt("schemaVersion"));
+        assertEquals(128, encoded.getJSONObject("current").getJSONArray("cards").getJSONObject(1)
+                .getJSONArray("apps").getJSONObject(0).getInt("userId"));
     }
 
     @Test public void automaticImportRequiresOptInAndAnEmptyDraft() throws Exception {
@@ -339,6 +362,245 @@ public class WorkspaceRepositoryTest {
             assertEquals(malformed, disk.document);
             assertEquals(0, disk.writes);
         }
+    }
+
+    @Test public void schemaFourteenMigratesPortraitChoicesIntoDisplayProfilesWhilePreservingMenuPreferences() throws Exception {
+        Disk disk = new Disk();
+        WorkspaceLibrary base = codec.migrateLegacy(disk.legacy);
+        WorkspaceDefinition saved = base.current.named("saved-recipe", "办公组合");
+        MenuPreferences customMenu = new MenuPreferences(false, true, false, false);
+        WorkspaceLibrary v14Source = base.withSaved(Collections.singletonList(saved))
+                .withMenuPreferences(customMenu)
+                .withPortraitChoice("com.eg.android.AlipayGphone", WorkspaceLibrary.PortraitChoice.PORTRAIT)
+                .withPortraitChoice("tv.danmaku.bili", WorkspaceLibrary.PortraitChoice.FOLLOW);
+        JSONObject downgraded = cn.paperfly.workbench.LegacyWorkspaceFixture.downgrade(
+                new JSONObject(codec.encode(v14Source)), 14);
+        assertFalse(downgraded.has("displayProfiles"));
+        assertTrue(downgraded.has("menuPreferences"));
+        disk.document = downgraded.toString();
+        String original = disk.document;
+
+        WorkspaceRepository repo = new WorkspaceRepository(disk);
+        disk.fail = true;
+        assertThrows(IOException.class, repo::load);
+        assertEquals(original, disk.document);
+
+        disk.fail = false;
+        WorkspaceLibrary migrated = repo.load();
+        assertEquals(customMenu, migrated.menuPreferences);
+        assertEquals(new AppDisplayProfile(AppDisplayProfile.Mode.PORTRAIT, AppDisplayProfile.Scale.STANDARD),
+                migrated.displayProfile("com.eg.android.AlipayGphone"));
+        assertEquals(new AppDisplayProfile(AppDisplayProfile.Mode.FILL, AppDisplayProfile.Scale.STANDARD),
+                migrated.displayProfile("tv.danmaku.bili"));
+        assertEquals(AppDisplayProfile.DEFAULT, migrated.displayProfile("org.example.unset"));
+        assertEquals("saved-recipe", migrated.saved.get(0).id);
+        assertEquals(WorkspaceCodec.SCHEMA_VERSION, new JSONObject(disk.document).getInt("schemaVersion"));
+    }
+
+    @Test public void schemaThirteenMigratesMenuPreferencesToDefaultsWithoutLosingData() throws Exception {
+        Disk disk = new Disk();
+        WorkspaceLibrary initial = codec.migrateLegacy(disk.legacy)
+                .withAutoImportRecentApps(true)
+                .withPortraitChoice("org.example.reader", WorkspaceLibrary.PortraitChoice.PORTRAIT);
+        JSONObject old = new JSONObject(codec.encode(initial));
+        cn.paperfly.workbench.LegacyWorkspaceFixture.downgrade(old, 13);
+        assertFalse(old.has("menuPreferences"));
+        assertFalse(old.has("displayProfiles"));
+        disk.document = old.toString();
+        String untouched = disk.document;
+
+        WorkspaceRepository repo = new WorkspaceRepository(disk);
+        disk.fail = true;
+        assertThrows(IOException.class, repo::load);
+        assertEquals(untouched, disk.document);
+
+        disk.fail = false;
+        WorkspaceLibrary migrated = repo.load();
+        assertEquals(MenuPreferences.DEFAULT, migrated.menuPreferences);
+        assertTrue(migrated.menuPreferences.railKeepActive);
+        assertFalse(migrated.menuPreferences.workspaceFullscreen);
+        assertFalse(migrated.menuPreferences.parallelMode);
+        assertTrue(migrated.menuPreferences.touchGesturesEnabled);
+        assertTrue(migrated.autoImportRecentApps);
+        assertEquals(WorkspaceLibrary.PortraitChoice.PORTRAIT, migrated.portraitChoices.get("org.example.reader"));
+        assertEquals(new AppDisplayProfile(AppDisplayProfile.Mode.PORTRAIT, AppDisplayProfile.Scale.STANDARD),
+                migrated.displayProfile("org.example.reader"));
+        assertEquals(initial.current.cards.get(0).id, migrated.current.cards.get(0).id);
+        assertEquals(WorkspaceCodec.SCHEMA_VERSION, new JSONObject(disk.document).getInt("schemaVersion"));
+    }
+
+    @Test public void displayProfilesPersistModesAndScalesGloballyWithoutMutatingSavedRecipes() throws Exception {
+        Disk disk = new Disk();
+        WorkspaceRepository repo = new WorkspaceRepository(disk);
+        WorkspaceDefinition initial = repo.load().current;
+        WorkspaceDefinition saved = repo.saveAs(initial, "固定组合");
+
+        repo.setDisplayProfile("com.sankuai.meituan",
+                new AppDisplayProfile(AppDisplayProfile.Mode.MODERATE, AppDisplayProfile.Scale.LARGE));
+        repo.setDisplayProfile("cn.wps.moffice_eng",
+                new AppDisplayProfile(AppDisplayProfile.Mode.AUTO, AppDisplayProfile.Scale.COMPACT));
+        repo.setDisplayProfile("com.taobao.taobao",
+                new AppDisplayProfile(AppDisplayProfile.Mode.FILL, AppDisplayProfile.Scale.STANDARD));
+
+        WorkspaceDraft draft = new WorkspaceDraft(initial);
+        draft.remove("a/.Main");
+        repo.saveCurrent(draft.snapshot());
+        repo.rename(saved.id, "重命名组合");
+
+        WorkspaceLibrary reopened = new WorkspaceRepository(disk).load();
+        assertEquals(new AppDisplayProfile(AppDisplayProfile.Mode.MODERATE, AppDisplayProfile.Scale.LARGE),
+                reopened.displayProfile("com.sankuai.meituan"));
+        assertEquals(WorkspaceLibrary.PortraitChoice.PORTRAIT,
+                reopened.portraitChoices.get("com.sankuai.meituan"));
+        assertEquals(new AppDisplayProfile(AppDisplayProfile.Mode.AUTO, AppDisplayProfile.Scale.COMPACT),
+                reopened.displayProfile("cn.wps.moffice_eng"));
+        assertNull(reopened.portraitChoices.get("cn.wps.moffice_eng"));
+        assertEquals(new AppDisplayProfile(AppDisplayProfile.Mode.FILL, AppDisplayProfile.Scale.STANDARD),
+                reopened.displayProfile("com.taobao.taobao"));
+        assertEquals(WorkspaceLibrary.PortraitChoice.FOLLOW,
+                reopened.portraitChoices.get("com.taobao.taobao"));
+        assertEquals(2, reopened.saved.get(0).cards.size());
+
+        String committed = disk.document;
+        disk.fail = true;
+        assertThrows(IOException.class,
+                () -> repo.setDisplayProfile("cn.wps.moffice_eng", AppDisplayProfile.DEFAULT));
+        assertEquals(committed, disk.document);
+
+        disk.fail = false;
+        repo.setDisplayProfile("cn.wps.moffice_eng", AppDisplayProfile.DEFAULT);
+        int writesAfterClear = disk.writes;
+        repo.setDisplayProfile("cn.wps.moffice_eng", null);
+        assertEquals(writesAfterClear, disk.writes);
+        assertEquals(AppDisplayProfile.DEFAULT,
+                new WorkspaceRepository(disk).load().displayProfile("cn.wps.moffice_eng"));
+    }
+
+    @Test public void invalidDisplayProfilesKeepTheOriginalConfiguration() throws Exception {
+        String valid = codec.encode(codec.migrateLegacy("[]"));
+        JSONObject missing = new JSONObject(valid);
+        missing.remove("displayProfiles");
+        for (String malformed : Arrays.asList(
+                missing.toString(),
+                new JSONObject(valid).put("schemaVersion", WorkspaceCodec.SCHEMA_VERSION + 1).toString(),
+                new JSONObject(valid).put("displayProfiles", "AUTO").toString(),
+                new JSONObject(valid).put("displayProfiles", new JSONObject().put("org.example.app", "FILL")).toString(),
+                new JSONObject(valid).put("displayProfiles", new JSONObject().put("a/.Main",
+                        new JSONObject().put("mode", "FILL").put("scale", "STANDARD"))).toString(),
+                new JSONObject(valid).put("displayProfiles", new JSONObject().put("org.example.app",
+                        new JSONObject().put("mode", "UNKNOWN").put("scale", "STANDARD"))).toString(),
+                new JSONObject(valid).put("displayProfiles", new JSONObject().put("org.example.app",
+                        new JSONObject().put("mode", "PORTRAIT").put("scale", "HUGE"))).toString(),
+                new JSONObject(valid).put("displayProfiles", new JSONObject().put("org.example.app",
+                        new JSONObject().put("mode", "PORTRAIT"))).toString())) {
+            Disk disk = new Disk();
+            disk.document = malformed;
+            WorkspaceRepository repo = new WorkspaceRepository(disk);
+            assertThrows(IOException.class, repo::load);
+            assertThrows(IOException.class,
+                    () -> repo.setDisplayProfile("org.example.valid",
+                            new AppDisplayProfile(AppDisplayProfile.Mode.FILL, AppDisplayProfile.Scale.LARGE)));
+            assertEquals(malformed, disk.document);
+            assertEquals(0, disk.writes);
+        }
+    }
+
+    @Test public void menuPreferencesAreGlobalAcrossDraftAndRecipeOperationsAndProcessRestart() throws Exception {
+        Disk disk = new Disk();
+        WorkspaceRepository repo = new WorkspaceRepository(disk);
+        WorkspaceDefinition current = repo.load().current;
+        WorkspaceDefinition saved = repo.saveAs(current, "办公组合");
+
+        MenuPreferences custom = new MenuPreferences(false, true, true, false);
+        WorkspaceLibrary updated = repo.setMenuPreferences(custom);
+        assertSame(current, updated.current);
+        assertSame(saved, updated.saved.get(0));
+        assertEquals(custom, updated.menuPreferences);
+
+        int writes = disk.writes;
+        assertSame(updated, repo.setMenuPreferences(new MenuPreferences(false, true, true, false)));
+        assertEquals(writes, disk.writes);
+
+        WorkspaceDraft draft = new WorkspaceDraft(current);
+        draft.remove("a/.Main");
+        repo.saveCurrent(draft.snapshot());
+        repo.rename(saved.id, "学习组合");
+        repo.overwrite(saved.id, draft.snapshot());
+        repo.activate(saved.id);
+        repo.setAutoImportRecentApps(true);
+        repo.setPortraitChoice("org.example.reader", WorkspaceLibrary.PortraitChoice.PORTRAIT);
+        repo.delete(saved.id);
+
+        WorkspaceLibrary reopened = new WorkspaceRepository(disk).load();
+        assertEquals(custom, reopened.menuPreferences);
+        assertFalse(reopened.menuPreferences.railKeepActive);
+        assertTrue(reopened.menuPreferences.workspaceFullscreen);
+        assertTrue(reopened.menuPreferences.parallelMode);
+        assertFalse(reopened.menuPreferences.touchGesturesEnabled);
+    }
+
+    @Test public void failedMenuPreferencesWriteKeepsCommittedValueAndCanBeRetried() throws Exception {
+        Disk disk = new Disk();
+        WorkspaceRepository repo = new WorkspaceRepository(disk);
+        MenuPreferences first = new MenuPreferences(false, true, false, true);
+        WorkspaceLibrary before = repo.setMenuPreferences(first);
+        String source = disk.document;
+
+        MenuPreferences next = first.withParallelMode(true).withTouchGesturesEnabled(false);
+        disk.fail = true;
+        assertThrows(IOException.class, () -> repo.setMenuPreferences(next));
+        assertEquals(source, disk.document);
+        assertSame(before, repo.load());
+
+        disk.fail = false;
+        repo.setMenuPreferences(next);
+        assertEquals(next, new WorkspaceRepository(disk).load().menuPreferences);
+    }
+
+    @Test public void invalidMenuPreferencesKeepTheOriginalConfiguration() throws Exception {
+        String valid = codec.encode(codec.migrateLegacy("[]"));
+        JSONObject missing = new JSONObject(valid);
+        missing.remove("menuPreferences");
+        JSONObject missingField = new JSONObject(valid);
+        missingField.getJSONObject("menuPreferences").remove("railKeepActive");
+        JSONObject wrongFieldType = new JSONObject(valid);
+        wrongFieldType.getJSONObject("menuPreferences").put("workspaceFullscreen", "true");
+        for (String malformed : Arrays.asList(
+                missing.toString(),
+                new JSONObject(valid).put("menuPreferences", true).toString(),
+                missingField.toString(),
+                wrongFieldType.toString())) {
+            Disk disk = new Disk();
+            disk.document = malformed;
+            WorkspaceRepository repo = new WorkspaceRepository(disk);
+            assertThrows(IOException.class, repo::load);
+            assertThrows(IOException.class, () -> repo.setMenuPreferences(MenuPreferences.DEFAULT));
+            assertEquals(malformed, disk.document);
+            assertEquals(0, disk.writes);
+        }
+    }
+
+    @Test public void schema15MigratesTopRailInPhonePortraitToEnabledAndPersistsChanges() throws Exception {
+        String schema16 = codec.encode(codec.migrateLegacy("[]"));
+        JSONObject schema15 = new JSONObject(schema16).put("schemaVersion", 15);
+        schema15.getJSONObject("current").getJSONObject("style").remove("topRailInPhonePortrait");
+        Disk disk = new Disk();
+        disk.document = schema15.toString();
+        WorkspaceRepository repo = new WorkspaceRepository(disk);
+        WorkspaceLibrary migrated = repo.load();
+        assertTrue(migrated.current.style.topRailInPhonePortrait);
+
+        WorkspaceStyle base = migrated.current.style;
+        WorkspaceStyle disabled = new WorkspaceStyle(base.backgroundStart, base.backgroundMiddle, base.backgroundEnd,
+                base.portraitRailDp, base.landscapeRailDp, base.maxRailFraction, base.railRight, base.cardMode,
+                base.primaryScale, base.backgroundUri, base.aspectRatio, base.wallpaperBackground, false);
+        repo.saveCurrent(new WorkspaceDefinition(migrated.current.id, migrated.current.name, migrated.current.cards, disabled, migrated.current.options));
+        assertFalse(new WorkspaceRepository(disk).load().current.style.topRailInPhonePortrait);
+
+        JSONObject corrupt = new JSONObject(disk.document);
+        corrupt.getJSONObject("current").getJSONObject("style").put("topRailInPhonePortrait", "no");
+        disk.document = corrupt.toString();
+        assertThrows(IOException.class, () -> new WorkspaceRepository(disk).load());
     }
 
     private WorkspaceStyle withCardMode(WorkspaceStyle value,int mode){

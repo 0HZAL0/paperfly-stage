@@ -13,6 +13,9 @@ final class WallpaperBackdrop implements AutoCloseable {
     private Window window;
     private WindowManager manager;
     private Consumer<Boolean> listener;
+    static int blurBehindRadius(float density,boolean picker){
+        return picker?Math.min(150,Math.round(60*density)):0;
+    }
     void apply(Window target,WindowManager wm,View scene){
         apply(target,wm,scene,false);
     }
@@ -22,8 +25,8 @@ final class WallpaperBackdrop implements AutoCloseable {
         target.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER);
         target.getDecorView().setBackgroundColor(Color.TRANSPARENT);
         if(Build.VERSION.SDK_INT>=31){
-            target.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-            int radius=Math.min(150,Math.round(60*scene.getResources().getDisplayMetrics().density));
+            int radius=blurBehindRadius(scene.getResources().getDisplayMetrics().density,picker);
+            if(radius>0)target.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
             WindowManager.LayoutParams attrs=target.getAttributes();attrs.setBlurBehindRadius(radius);target.setAttributes(attrs);
             listener=enabled->scene.setBackgroundColor(picker?(enabled?0xc4101928:0xed101928):(enabled?0x75202b3b:0xc0202b3b));
             manager.addCrossWindowBlurEnabledListener(listener);

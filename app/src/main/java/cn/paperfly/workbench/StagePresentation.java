@@ -19,6 +19,11 @@ final class StagePresentation {
     static boolean reclaimTasksAfterStop(boolean ending,boolean started,boolean changingConfigurations) {
         return !ending&&started&&!changingConfigurations;
     }
+    static boolean shouldPrepareBackgroundHandoff(boolean ending,boolean started,boolean changingConfigurations,
+            boolean externalPicker,boolean alreadyPrepared,boolean parkSurfaces) {
+        return !alreadyPrepared&&!externalPicker&&!parkSurfaces
+                &&reclaimTasksAfterStop(ending,started,changingConfigurations);
+    }
     boolean immersive() { return workspaceFullscreen; }
     boolean showsDock() { return !workspaceFullscreen; }
     boolean parallelMode() { return parallelMode; }
@@ -76,6 +81,14 @@ final class StagePresentation {
     }
     static float previewAlpha(float gestureAlpha,boolean visible,boolean iconCard,boolean activityPaused) { return visible&&!iconCard?gestureAlpha:0; }
     static boolean describesRailPause(boolean visible,boolean side,boolean iconCard,boolean activityPaused) { return visible&&side&&!iconCard&&activityPaused; }
+    static int cardCornerRadiusDp(boolean parallelMode, boolean immersive, boolean primaryCard, boolean localImeVisible) {
+        if (immersive && primaryCard) return 0;
+        // Local virtual displays have no navigation-bar bottom inset; a large 18dp corner shaves
+        // the bottom-left and bottom-right keys of docked keyboards.
+        if (localImeVisible && (primaryCard || parallelMode)) return 4;
+        if (parallelMode) return 10;
+        return primaryCard ? 18 : 14;
+    }
     void deferPrimaryCanvas(boolean wasPrimary) {
         if(workspaceFullscreen&&!wasPrimary)primaryCanvasRequested=true;
     }

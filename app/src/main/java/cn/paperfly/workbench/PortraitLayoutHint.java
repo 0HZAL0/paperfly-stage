@@ -10,14 +10,20 @@ import android.widget.TextView;
 
 /** An inline notice that fits entirely in the unused space beside an app. */
 final class PortraitLayoutHint extends LinearLayout {
+    enum Mode {
+        SUGGEST_PORTRAIT,
+        SUGGEST_FULLSCREEN,
+        SUGGEST_FILL
+    }
+
     private static final int MIN_WIDTH_DP = 150;
-    private static final int MAX_WIDTH_DP = 190;
+    private static final int MAX_WIDTH_DP = 196;
     private static final int EDGE_INSET_DP = 8;
 
     private final TextView notice;
     private final Button primary;
     private final Button secondary;
-    private int noticeText;
+    private Mode activeMode;
     private Runnable acceptAction;
     private Runnable followAction;
 
@@ -47,11 +53,16 @@ final class PortraitLayoutHint extends LinearLayout {
         addView(secondary, actionParams(6));
     }
 
-    // The scene bounds start at the physical left edge in both layout directions.
-    @SuppressLint("RtlHardcoded")
     void show(StageLayout.Bounds outer, StageLayout.Bounds content, boolean suggestFullscreen,
               Runnable accept, Runnable follow) {
-        if (content == null || content.width() <= 0 || content.height() <= 0
+        show(outer, content, suggestFullscreen ? Mode.SUGGEST_FULLSCREEN : Mode.SUGGEST_PORTRAIT, accept, follow);
+    }
+
+    // The scene bounds start at the physical left edge in both layout directions.
+    @SuppressLint("RtlHardcoded")
+    void show(StageLayout.Bounds outer, StageLayout.Bounds content, Mode mode,
+              Runnable accept, Runnable follow) {
+        if (mode == null || content == null || content.width() <= 0 || content.height() <= 0
                 || content.left >= outer.right || content.right <= outer.left) {
             hide();
             return;
@@ -69,7 +80,7 @@ final class PortraitLayoutHint extends LinearLayout {
             return;
         }
 
-        setLabels(suggestFullscreen);
+        setLabels(mode);
         measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
         int height = getMeasuredHeight();
@@ -102,13 +113,27 @@ final class PortraitLayoutHint extends LinearLayout {
         followAction = null;
     }
 
-    private void setLabels(boolean fullscreen) {
-        int text = fullscreen ? R.string.portrait_hint_small : R.string.portrait_hint_narrow;
-        if (noticeText == text) return;
-        noticeText = text;
-        notice.setText(text);
-        primary.setText(fullscreen ? R.string.portrait_hint_fullscreen : R.string.portrait_hint_use_portrait);
-        secondary.setText(fullscreen ? R.string.portrait_hint_dismiss : R.string.portrait_hint_keep_current);
+    private void setLabels(Mode mode) {
+        if (activeMode == mode) return;
+        activeMode = mode;
+        switch (mode) {
+            case SUGGEST_FULLSCREEN:
+                notice.setText(R.string.portrait_hint_small);
+                primary.setText(R.string.portrait_hint_fullscreen);
+                secondary.setText(R.string.portrait_hint_dismiss);
+                break;
+            case SUGGEST_FILL:
+                notice.setText(R.string.portrait_hint_expandable);
+                primary.setText(R.string.portrait_hint_try_fill);
+                secondary.setText(R.string.portrait_hint_keep_portrait);
+                break;
+            case SUGGEST_PORTRAIT:
+            default:
+                notice.setText(R.string.portrait_hint_narrow);
+                primary.setText(R.string.portrait_hint_use_portrait);
+                secondary.setText(R.string.portrait_hint_keep_current);
+                break;
+        }
     }
 
     private LinearLayout.LayoutParams actionParams(int topMarginDp) {

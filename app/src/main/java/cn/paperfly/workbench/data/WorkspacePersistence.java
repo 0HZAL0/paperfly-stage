@@ -3,6 +3,8 @@ package cn.paperfly.workbench.data;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import cn.paperfly.workbench.model.AppDisplayProfile;
+import cn.paperfly.workbench.model.MenuPreferences;
 import cn.paperfly.workbench.model.WorkspaceDefinition;
 import cn.paperfly.workbench.model.WorkspaceLibrary;
 import java.io.IOException;
@@ -49,8 +51,15 @@ public final class WorkspacePersistence {
                                   Consumer<WorkspaceLibrary> done, Consumer<String> failed) {
         submit(() -> repository.setPortraitChoice(packageName, choice), done, failed);
     }
+    public void setDisplayProfile(String packageName, AppDisplayProfile profile,
+                                  Consumer<WorkspaceLibrary> done, Consumer<String> failed) {
+        submit(() -> repository.setDisplayProfile(packageName, profile), done, failed);
+    }
     public void setAutoImportRecentApps(boolean enabled, Consumer<WorkspaceLibrary> done, Consumer<String> failed) {
         submit(() -> repository.setAutoImportRecentApps(enabled), done, failed);
+    }
+    public void setMenuPreferences(MenuPreferences preferences, Consumer<WorkspaceLibrary> done, Consumer<String> failed) {
+        submit(() -> repository.setMenuPreferences(preferences), done, failed);
     }
     public void saveAs(WorkspaceDefinition current,String name,Consumer<WorkspaceDefinition> done,Consumer<String> failed){submit(()->repository.saveAs(current,name),done,failed);}
     public void activate(String id,Consumer<WorkspaceDefinition> done,Consumer<String> failed){submit(()->repository.activate(id),done,failed);}

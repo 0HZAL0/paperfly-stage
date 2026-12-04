@@ -2,7 +2,11 @@ package cn.paperfly.workbench.activation;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
@@ -88,8 +92,9 @@ public final class WirelessActivationActivity extends Activity implements Wirele
         step1Bar=stepPill(STEEL);step2Bar=stepPill(0x2822252b);step3Bar=stepPill(0x2822252b);
         steps.addView(step1Bar,stepParams(false));steps.addView(step2Bar,stepParams(true));steps.addView(step3Bar,stepParams(true));
         add(guide,steps,10);
-        add(guide,text("1. 在开发者选项中开启“无线调试”\n2. 选择“使用配对码配对”，保持弹窗打开\n3. 下拉通知，在激活通知中输入 6 位配对码",14,INK,false),12);
+        add(guide,text("1. 在开发者选项中开启“无线调试”\n2. 选择“使用配对码配对”，保持弹窗打开\n3. 下拉通知，在激活通知中输入 6 位配对码\n（若看不到通知，可与系统设置分屏并在下方“高级选项”手动输入）",14,INK,false),12);
         if(AdbPrerequisites.needsChargingGuide(android.os.Build.MANUFACTURER))add(guide,text("荣耀 / 华为还需开启“仅充电模式下允许 ADB 调试”，避免拔线后调试服务停止。",13,MUTED,false),12);
+        if(AdbPrerequisites.needsXiaomiSecurityGuide(android.os.Build.MANUFACTURER))add(guide,text("小米 / Redmi / MIUI 还需在开发者选项同时开启“USB 调试”和“USB 调试（安全设置）”，否则应用可以显示，但无法触摸、滑动或返回。无线调试、USB 调试和非 Root 的 Shizuku 都需要此开关。",13,MUTED,false),12);
         Button settings=button("打开无线调试设置",false);settings.setOnClickListener(v->openSettings());add(guide,settings,12);add(actions,guide,14);
 
         advancedToggle=text("高级选项  ›",14,STEEL,true);advancedToggle.setGravity(Gravity.CENTER_VERTICAL);advancedToggle.setPadding(dp(4),dp(14),dp(4),dp(14));advancedToggle.setFocusable(true);advancedToggle.setBackground(touch(0,12));advancedToggle.setOnClickListener(v->showAdvanced(!advancedVisible));actions.addView(advancedToggle);
@@ -103,6 +108,7 @@ public final class WirelessActivationActivity extends Activity implements Wirele
         connectPort=field(advanced,"连接端口（不是配对端口）",false);
         connect=button("使用连接端口连接",false);connect.setOnClickListener(v->{try{service(WirelessActivationService.CONNECT,null,PairingInput.port(connectPort.getText().toString()));}
             catch(IllegalArgumentException error){Toast.makeText(this,error.getMessage(),Toast.LENGTH_LONG).show();}});add(advanced,connect,10);
+        Button copyDiagnostics=button("复制激活诊断信息",false);copyDiagnostics.setOnClickListener(v->copyDiagnostics());add(advanced,copyDiagnostics,8);
         Button licenses=button("开源组件许可",false);licenses.setOnClickListener(v->showLicenses());add(advanced,licenses,8);actions.addView(advanced);showAdvanced(advancedVisible);
     }
     private LinearLayout makeShizukuCard() {
@@ -163,7 +169,9 @@ public final class WirelessActivationActivity extends Activity implements Wirele
             case NOT_RUNNING -> R.string.activation_shizuku_not_running;
             case NEEDS_PERMISSION -> R.string.activation_shizuku_needs_permission;
             case PERMISSION_DENIED -> R.string.activation_shizuku_permission_denied;
-            case UNSUPPORTED -> R.string.activation_shizuku_unsupported;
+            case UNSUPPORTED -> shizukuActivation.rootRequiresAndroid14()
+                    ? R.string.activation_shizuku_unsupported_root_sdk
+                    : R.string.activation_shizuku_unsupported;
             case READY -> R.string.activation_shizuku_ready;
             case CONNECTING -> R.string.activation_shizuku_connecting;
             case CONNECTED -> R.string.activation_shizuku_connected;
@@ -210,7 +218,37 @@ public final class WirelessActivationActivity extends Activity implements Wirele
     private void requestPreparation(){
         if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
             launchSettingsAfterPermission=true;requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},92);
-        }else prepare();
+            return;
+        }
+        if(!pairingNotificationAvailable()){
+            showNotificationGuide();
+            return;
+        }
+        prepare();
+    }
+    private boolean pairingNotificationAvailable(){
+        NotificationManager nm=getSystemService(NotificationManager.class);
+        if(nm==null||!nm.areNotificationsEnabled())return false;
+        NotificationChannel channel=nm.getNotificationChannel(WirelessActivationService.CHANNEL);
+        return channel==null||channel.getImportance()!=NotificationManager.IMPORTANCE_NONE;
+    }
+    private void showNotificationGuide(){
+        new AlertDialog.Builder(this)
+                .setTitle("未开启配对通知")
+                .setMessage("系统当前限制了本应用的通知，可能无法弹出配对码输入框。建议开启“无线激活”通知并允许横幅/弹出，或使用分屏在“高级选项”中手动输入配对码。")
+                .setPositiveButton("去开启通知",(dialog,which)->openNotificationSettings())
+                .setNeutralButton("分屏手动配对",(dialog,which)->{showAdvanced(true);service(WirelessActivationService.PREPARE,null,0);})
+                .setNegativeButton(android.R.string.cancel,null)
+                .show();
+    }
+    private void openNotificationSettings(){
+        Intent intent=new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName());
+        try{startActivity(intent);}catch(Exception unavailable){Toast.makeText(this,"请在系统设置中开启开放工作台的通知权限",Toast.LENGTH_LONG).show();}
+    }
+    private void copyDiagnostics(){
+        String report=ActivationDiagnostics.get(this).exportReport(this);
+        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("开放工作台激活诊断",report));
+        Toast.makeText(this,"已复制激活诊断信息（不含配对码与密钥）",Toast.LENGTH_LONG).show();
     }
     private void showAdvanced(boolean show){advancedVisible=show;if(advanced!=null)advanced.setVisibility(show?View.VISIBLE:View.GONE);if(advancedToggle!=null)advancedToggle.setText(show?"收起高级选项  ⌃":"高级选项  ›");}
     private void home(){startActivity(new Intent(this,MainActivity.class).putExtra(MainActivity.EXTRA_SHOW_HOME,true).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP));finish();}
@@ -230,7 +268,8 @@ public final class WirelessActivationActivity extends Activity implements Wirele
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(request,permissions,grants);if(request==92&&launchSettingsAfterPermission){launchSettingsAfterPermission=false;
-            if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)prepare();else{showAdvanced(true);Toast.makeText(this,"通知未开启，可在高级选项中手动配对",Toast.LENGTH_LONG).show();}}
+            if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED){if(pairingNotificationAvailable())prepare();else showNotificationGuide();}
+            else{showNotificationGuide();}}
     }
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putBoolean(RETURN_AFTER_ACTIVATION,returnAfterActivation);out.putBoolean(SHOW_ADVANCED,advancedVisible);out.putBoolean(ROOT_REQUESTED,rootRequested);out.putBoolean(SHIZUKU_REQUESTED,shizukuRequested);}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);returnAfterActivation|=intent.getBooleanExtra(RETURN_AFTER_ACTIVATION,false);changed(activation.snapshot());}

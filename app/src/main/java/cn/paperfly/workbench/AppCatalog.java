@@ -40,12 +40,19 @@ final class AppCatalog {
     enum State { LOADING, READY, FAILED }
 
     static final class Entry {
-        final String name, component, packageName, nameKey, section, searchKey;
+        final String name, component, packageName, nameKey, section, searchKey, key;
+        final int userId;
 
         Entry(String name, String component, String packageName, String romanized) {
+            this(name,component,packageName,romanized,0);
+        }
+
+        Entry(String name, String component, String packageName, String romanized, int userId) {
             this.name = name;
             this.component = component;
             this.packageName = packageName;
+            this.userId = userId;
+            key = userId + ":" + component;
             nameKey = romanized.toUpperCase(Locale.ROOT).trim();
             section = !nameKey.isEmpty() && nameKey.charAt(0) >= 'A' && nameKey.charAt(0) <= 'Z'
                     ? nameKey.substring(0, 1) : "#";
@@ -56,6 +63,12 @@ final class AppCatalog {
             searchKey = (name + " " + packageName + " " + nameKey + " "
                     + nameKey.replace(" ", "") + " " + initials).toLowerCase(Locale.ROOT);
         }
+    }
+
+    static boolean appendDistinct(List<Entry> entries, Set<String> seen, Entry entry) {
+        if (!seen.add(entry.userId + ":" + entry.packageName)) return false;
+        entries.add(entry);
+        return true;
     }
 
     static final class Snapshot {
@@ -95,6 +108,7 @@ final class AppCatalog {
     private volatile int iconGeneration;
     private Snapshot snapshot = new Snapshot(Collections.emptyList(), State.LOADING, false);
     private String locale;
+    private android.os.IBinder launchService;
     private boolean started;
     private boolean readingInstalls;
     private boolean hasInstallDates;
@@ -119,8 +133,11 @@ final class AppCatalog {
 
     void prewarm() {
         String currentLocale = resources.getConfiguration().getLocales().toLanguageTags();
-        if (started && currentLocale.equals(locale)) return;
+        IWorkbenchService service = BridgeState.service();
+        android.os.IBinder binder = service == null ? null : service.asBinder();
+        if (started && currentLocale.equals(locale) && launchService == binder) return;
         locale = currentLocale;
+        launchService = binder;
         reload();
     }
 
@@ -164,8 +181,7 @@ final class AppCatalog {
             for (ResolveInfo result : packages.queryIntentActivities(launchers, 0)) {
                 if (version != generation) return;
                 ActivityInfo activity = result.activityInfo;
-                if (!AppLaunchEntries.isPublicEntry(activity) || ownPackage.equals(activity.packageName)
-                        || !seen.add(activity.packageName)) continue;
+                if (!AppLaunchEntries.isPublicEntry(activity) || ownPackage.equals(activity.packageName)) continue;
                 String component = AppLaunchEntries.component(activity).flattenToString();
                 String name = activity.packageName;
                 try {
@@ -174,8 +190,9 @@ final class AppCatalog {
                 } catch (RuntimeException missingLabel) {
                     Log.d("AppCatalog", "Launcher label unavailable for " + component, missingLabel);
                 }
-                entries.add(new Entry(name, component, activity.packageName, name));
+                appendDistinct(entries, seen, new Entry(name, component, activity.packageName, name));
             }
+            loadClones(version, entries, seen);
         } catch (RuntimeException error) {
             Log.w("AppCatalog", "Launcher query failed", error);
             main.post(() -> {
@@ -193,7 +210,7 @@ final class AppCatalog {
             if (latin == null) latin = Transliterator.getInstance("Han-Latin; Latin-ASCII");
             for (Entry entry : entries) {
                 if (version != generation) return;
-                indexed.add(new Entry(entry.name, entry.component, entry.packageName, latin.transliterate(entry.name)));
+                indexed.add(new Entry(entry.name, entry.component, entry.packageName, latin.transliterate(entry.name), entry.userId));
             }
         } catch (RuntimeException error) {
             Log.w("AppCatalog", "Pinyin index unavailable", error);
@@ -206,17 +223,43 @@ final class AppCatalog {
         });
     }
 
+    private void loadClones(int version, List<Entry> entries, Set<String> seen) {
+        try {
+            IWorkbenchService service = BridgeState.service();
+            if (service == null) return;
+            android.os.Bundle result = service.cloneApplications();
+            if (!result.getBoolean("success")) return;
+            List<String> components = result.getStringArrayList("components"), labels = result.getStringArrayList("labels");
+            List<String> profiles = result.getStringArrayList("profiles");
+            List<Integer> users = result.getIntegerArrayList("users");
+            if (components == null || labels == null || profiles == null || users == null
+                    || components.size() != labels.size() || components.size() != profiles.size()
+                    || components.size() != users.size()) return;
+            for (int i = 0; i < components.size(); i++) {
+                if (version != generation) return;
+                ComponentName name = ComponentName.unflattenFromString(components.get(i));
+                int userId = users.get(i);
+                if (name == null || userId <= 0 || ownPackage.equals(name.getPackageName())) continue;
+                String label = labels.get(i), profile = profiles.get(i);
+                appendDistinct(entries, seen, new Entry(label + " · " + profile,
+                        name.flattenToString(), name.getPackageName(), label, userId));
+            }
+        } catch (Exception error) {
+            Log.w("AppCatalog", "Clone launcher query failed", error);
+        }
+    }
+
     private void publish(Snapshot changed) {
         snapshot = changed;
         for (Observer observer : new ArrayList<>(observers)) observer.directoryChanged(changed);
     }
 
-    Drawable icon(String component, Resources resources, boolean request) {
-        Icon cached = icons.get(component);
+    Drawable icon(String key, String component, Resources resources, boolean request) {
+        Icon cached = icons.get(key);
         if (cached != null) return cached.state == null ? null : cached.state.newDrawable(resources).mutate();
         if (!request) return null;
         int version = iconGeneration;
-        if (pendingIcons.putIfAbsent(component, version) == null) iconWorker.execute(() -> {
+        if (pendingIcons.putIfAbsent(key, version) == null) iconWorker.execute(() -> {
             if (version != iconGeneration) return;
             Drawable drawable = null;
             try {
@@ -228,9 +271,9 @@ final class AppCatalog {
             Icon icon = new Icon(drawable);
             main.post(() -> {
                 if (version != iconGeneration) return;
-                pendingIcons.remove(component);
-                icons.put(component, icon);
-                for (Observer observer : new ArrayList<>(observers)) observer.iconChanged(component);
+                pendingIcons.remove(key);
+                icons.put(key, icon);
+                for (Observer observer : new ArrayList<>(observers)) observer.iconChanged(key);
             });
         });
         return null;

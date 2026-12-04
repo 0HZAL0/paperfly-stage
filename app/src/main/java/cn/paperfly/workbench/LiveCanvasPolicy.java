@@ -24,9 +24,8 @@ final class LiveCanvasPolicy {
         }
         return false;
     }
-
     static boolean needsTaskRevealTransition(String manufacturer, String device, int sdk) {
-        return sdk == 37 && "xiaomi".equalsIgnoreCase(manufacturer) && "piano".equalsIgnoreCase(device);
+        return sdk >= 37 && ("xiaomi".equalsIgnoreCase(manufacturer) || "redmi".equalsIgnoreCase(manufacturer));
     }
 
     static boolean lenovoY700Gen4OnApi36(String manufacturer,String device,int sdk) {

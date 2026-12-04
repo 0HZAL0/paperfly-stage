@@ -23,6 +23,7 @@ final class StageBackGesture {
     private final Consumer<String> report;
     private final EdgeBackGesture gesture;
     private final Indicator indicator;
+    private final int[] windowOrigin=new int[2],sceneOrigin=new int[2];
     private android.window.OnBackInvokedCallback callback;
     private boolean consuming;
     private long fallbackCommittedAt;
@@ -49,27 +50,30 @@ final class StageBackGesture {
     }
     boolean dispatch(MotionEvent event,Predicate<MotionEvent> downstream) {
         int action=event.getActionMasked();
-        View decor=activity.getWindow().getDecorView();int[] windowOrigin=new int[2];decor.getLocationOnScreen(windowOrigin);
-        float x=event.getRawX()-windowOrigin[0],y=event.getRawY()-windowOrigin[1];
         if(blocked.getAsBoolean()){cancel();return downstream.test(event);}
         if(action==MotionEvent.ACTION_DOWN){
             consuming=false;fallbackCommittedAt=0;
+            View decor=activity.getWindow().getDecorView();
+            decor.getLocationOnScreen(windowOrigin);
+            float x=event.getRawX()-windowOrigin[0],y=event.getRawY()-windowOrigin[1];
             gesture.begin(x,y,decor.getWidth(),decor.getHeight(),40*indicator.density);
         } else if(action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_CANCEL){
             boolean owned=consuming;cancel();
             if(owned){consuming=action!=MotionEvent.ACTION_CANCEL;return true;}
             return downstream.test(event);
         } else if(action==MotionEvent.ACTION_MOVE&&gesture.tracking()){
+            float x=event.getRawX()-windowOrigin[0],y=event.getRawY()-windowOrigin[1];
             gesture.move(x,y);
             if(gesture.claimed()){
                 if(!consuming){
                     consuming=true;
                     cancelChild(event,downstream);
                 }
-                int[] origin=new int[2];scene.getLocationOnScreen(origin);
-                indicator.show(event.getRawY()-origin[1],gesture.progress());
+                scene.getLocationOnScreen(sceneOrigin);
+                indicator.show(event.getRawY()-sceneOrigin[1],gesture.progress());
             }
-        } else if(action==MotionEvent.ACTION_UP){
+        } else if(action==MotionEvent.ACTION_UP&&(gesture.tracking()||consuming)){
+            float x=event.getRawX()-windowOrigin[0],y=event.getRawY()-windowOrigin[1];
             boolean owned=consuming,commit=gesture.finish(x,y);
             consuming=false;indicator.setVisibility(View.GONE);
             if(commit){

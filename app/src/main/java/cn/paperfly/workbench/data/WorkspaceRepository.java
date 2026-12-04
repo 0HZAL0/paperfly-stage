@@ -1,5 +1,7 @@
 package cn.paperfly.workbench.data;
 
+import cn.paperfly.workbench.model.AppDisplayProfile;
+import cn.paperfly.workbench.model.MenuPreferences;
 import cn.paperfly.workbench.model.WorkspaceDefinition;
 import cn.paperfly.workbench.model.WorkspaceLibrary;
 import java.io.IOException;
@@ -37,8 +39,22 @@ public final class WorkspaceRepository {
         commit(updated);
         return library;
     }
+    public synchronized WorkspaceLibrary setDisplayProfile(String packageName, AppDisplayProfile profile)
+            throws IOException {
+        WorkspaceLibrary current = load();
+        WorkspaceLibrary updated;
+        try { updated = current.withDisplayProfile(packageName, profile); }
+        catch (IllegalArgumentException invalid) { throw new IOException("应用标识无效", invalid); }
+        commit(updated);
+        return library;
+    }
     public synchronized WorkspaceLibrary setAutoImportRecentApps(boolean enabled) throws IOException {
         commit(load().withAutoImportRecentApps(enabled));
+        return library;
+    }
+    public synchronized WorkspaceLibrary setMenuPreferences(MenuPreferences preferences) throws IOException {
+        if (preferences == null) throw new IOException("菜单设置无效");
+        commit(load().withMenuPreferences(preferences));
         return library;
     }
     synchronized WorkspaceDefinition enterRecentIfEnabled(List<String> components) throws IOException {

@@ -54,17 +54,24 @@ final class AppPanel extends Dialog {
     static final int TILE = Color.rgb(52,59,69);
 
     static final class Item {
-        final int id, slot, cardCount;
-        final String component, name;
+        final int id, slot, cardCount, userId;
+        final String component, name, key;
         final boolean primary, ready, failed;
 
         Item(int id, String component, String name, boolean primary, boolean ready, boolean failed,
              int slot, int cardCount) {
+            this(id,component,name,primary,ready,failed,slot,cardCount,0);
+        }
+
+        Item(int id, String component, String name, boolean primary, boolean ready, boolean failed,
+             int slot, int cardCount, int userId) {
             this.id = id;
             this.slot = slot;
             this.cardCount = cardCount;
             this.component = component;
             this.name = name;
+            this.userId = userId;
+            key = userId + ":" + component;
             this.primary = primary;
             this.ready = ready;
             this.failed = failed;
@@ -74,6 +81,8 @@ final class AppPanel extends Dialog {
     interface Host {
         List<Item> selected();
         void add(String component);
+        default void add(String component, int userId) { add(component); }
+        default boolean supportsClones() { return false; }
         void remove(int id);
         void move(int id, int delta);
         void select(int id);
@@ -86,7 +95,7 @@ final class AppPanel extends Dialog {
     private final LibraryAdapter libraryAdapter = new LibraryAdapter();
     private final SelectedAdapter selectedAdapter = new SelectedAdapter();
     private final WallpaperBackdrop backdrop = new WallpaperBackdrop();
-    private final Map<String, Item> selectedByPackage = new HashMap<>();
+    private final Map<String, Item> selectedByKey = new HashMap<>();
     private final Runnable applyPending = this::applyDirectoryUpdates;
     private final ViewTreeObserver.OnPreDrawListener timingDraw = this::reportDraw;
     private final AppCatalog.Observer observer = new AppCatalog.Observer() {
@@ -717,11 +726,8 @@ final class AppPanel extends Dialog {
     void refresh() {
         if (selectedTab == null) return;
         selection = new ArrayList<>(host.selected());
-        selectedByPackage.clear();
-        for (Item item : selection) {
-            ComponentName component = ComponentName.unflattenFromString(item.component);
-            if (component != null) selectedByPackage.putIfAbsent(component.getPackageName(),item);
-        }
+        selectedByKey.clear();
+        for (Item item : selection) selectedByKey.putIfAbsent(item.key,item);
         int count = selection.size();
         String selected = pinning ? "已固定" : choosing() ? "已选择" : "已加入";
         String summary = selected + " " + count + " 个应用";
@@ -787,13 +793,14 @@ final class AppPanel extends Dialog {
     private void filter(boolean preservePosition) {
         int previous = grid.getFirstVisiblePosition();
         String anchor = preservePosition && previous >= 0 && previous < filtered.size()
-                ? filtered.get(previous).component : null;
+                ? filtered.get(previous).key : null;
         String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
         filtered.clear();
         int position = 0;
         for (AppCatalog.Entry entry : ordered) {
+            if (entry.userId != 0 && !host.supportsClones()) continue;
             if (entry.searchKey.contains(query)) {
-                if (entry.component.equals(anchor)) position = filtered.size();
+                if (entry.key.equals(anchor)) position = filtered.size();
                 filtered.add(entry);
             }
         }
@@ -861,22 +868,22 @@ final class AppPanel extends Dialog {
         empty.setClickable(retry);
     }
 
-    private void refreshVisibleIcon(AbsListView list, String component) {
+    private void refreshVisibleIcon(AbsListView list, String key) {
         if (list == null || list.getVisibility() != View.VISIBLE) return;
         for (int i = 0; i < list.getChildCount(); i++) {
             View child = list.getChildAt(i);
             if (child instanceof LibraryTile) {
                 LibraryTile tile = (LibraryTile) child;
-                if (component.equals(tile.component)) tile.bindIcon();
+                if (key.equals(tile.key)) tile.bindIcon();
             } else if (child instanceof SelectedRow) {
                 SelectedRow row = (SelectedRow) child;
-                if (row.item != null && component.equals(row.item.component)) row.bindIcon();
+                if (row.item != null && key.equals(row.item.key)) row.bindIcon();
             }
         }
     }
 
-    private boolean renderIcon(ImageView image, String component, boolean request) {
-        Drawable icon = catalog.icon(component, activity.getResources(), request);
+    private boolean renderIcon(ImageView image, String key, String component, boolean request) {
+        Drawable icon = catalog.icon(key, component, activity.getResources(), request);
         if (icon == null) image.setImageResource(android.R.drawable.sym_def_app_icon);
         else image.setImageDrawable(icon);
         return icon != null;
@@ -922,7 +929,8 @@ final class AppPanel extends Dialog {
         private final View badge;
         private final TextView name;
         private final FrameLayout iconBox;
-        private String component, packageName;
+        private String component, key;
+        private int userId;
         private boolean hasIcon;
 
         LibraryTile() {
@@ -962,7 +970,8 @@ final class AppPanel extends Dialog {
 
         void bind(AppCatalog.Entry entry) {
             component = entry.component;
-            packageName = entry.packageName;
+            key = entry.key;
+            userId = entry.userId;
             name.setText(entry.name);
             int height = tileHeight();
             // GridView marks its first measurement tile for attachment in these layout params.
@@ -975,7 +984,7 @@ final class AppPanel extends Dialog {
                 }
                 requestLayout();
             }
-            Item selected = selectedByPackage.get(packageName);
+            Item selected = selectedByKey.get(key);
             badge.setVisibility(selected == null ? View.GONE : View.VISIBLE);
             String state = selected == null ? (pinning ? "固定应用" : choosing() ? "选择应用" : "添加应用")
                     : pinning ? "已固定" : choosing() ? "已选择" : "已加入";
@@ -989,18 +998,18 @@ final class AppPanel extends Dialog {
 
         private int iconBoxSize() { return dp(bounded ? compact ? 46 : 54 : 58); }
 
-        void bindIcon() { hasIcon = renderIcon(icon,component,!flinging); }
+        void bindIcon() { hasIcon = renderIcon(icon,key,component,!flinging); }
 
         private void launchOrChoose() {
             if (!isShowing()) return;
-            Item selected = selectedByPackage.get(packageName);
+            Item selected = selectedByKey.get(key);
             if (choosing()) {
-                if (selected == null) host.add(component);
+                if (selected == null) host.add(component,userId);
                 else host.remove(selected.id);
                 refresh();
             } else {
                 dismiss();
-                if (selected == null) host.add(component);
+                if (selected == null) host.add(component,userId);
                 else host.select(selected.id);
             }
         }
@@ -1089,7 +1098,7 @@ final class AppPanel extends Dialog {
             return item.primary ? "主卡片" : "侧卡片 " + item.slot;
         }
 
-        void bindIcon() { renderIcon(icon,item.component,true); }
+        void bindIcon() { renderIcon(icon,item.key,item.component,true); }
     }
 
     private LinearLayout row() {

@@ -16,12 +16,14 @@ final class DockModel {
     static final int PINNED = 0, RUNNING = 1, RECENT = 2;
 
     static final class Window {
-        final int id;
+        final int id, userId;
         final String component, packageName;
 
-        Window(int id, String component) {
+        Window(int id, String component) { this(id,component,0); }
+        Window(int id, String component, int userId) {
             AppTarget target = new AppTarget(component);
             this.id = id;
+            this.userId = userId;
             this.component = target.component;
             packageName = target.packageName;
         }
@@ -51,7 +53,11 @@ final class DockModel {
         List<Entry> result = new ArrayList<>();
         Set<Integer> bound = new HashSet<>();
         Map<String, Window> firstWindow = new HashMap<>();
-        for (Window window : windows) firstWindow.putIfAbsent(window.packageName, window);
+        Set<String> runningPackages = new HashSet<>();
+        for (Window window : windows) {
+            runningPackages.add(window.packageName);
+            if (window.userId == 0) firstWindow.putIfAbsent(window.packageName, window);
+        }
 
         for (DockEntry fixed : options.dockEntries) {
             if (fixed.isFolder()) {
@@ -66,7 +72,7 @@ final class DockModel {
             if (!bound.contains(window.id))
                 result.add(new Entry(window.id, RUNNING, "window:" + window.id, window.component, null, Collections.emptyList()));
         }
-        Set<String> packages = new HashSet<>(firstWindow.keySet());
+        Set<String> packages = new HashSet<>(runningPackages);
         int count = 0;
         for (String value : recent) {
             if (value == null) continue;

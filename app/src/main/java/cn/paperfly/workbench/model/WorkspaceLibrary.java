@@ -16,7 +16,9 @@ public final class WorkspaceLibrary {
     public final WorkspaceDefinition current;
     public final List<WorkspaceDefinition> saved;
     public final Map<String, PortraitChoice> portraitChoices;
+    public final Map<String, AppDisplayProfile> displayProfiles;
     public final boolean autoImportRecentApps;
+    public final MenuPreferences menuPreferences;
 
     public WorkspaceLibrary(WorkspaceDefinition current, List<WorkspaceDefinition> saved) {
         this(current, saved, Collections.emptyMap());
@@ -29,7 +31,23 @@ public final class WorkspaceLibrary {
 
     public WorkspaceLibrary(WorkspaceDefinition current, List<WorkspaceDefinition> saved,
                             Map<String, PortraitChoice> portraitChoices, boolean autoImportRecentApps) {
+        this(current, saved, portraitChoices, autoImportRecentApps, MenuPreferences.DEFAULT,
+                profilesFromChoices(portraitChoices));
+    }
+
+    public WorkspaceLibrary(WorkspaceDefinition current, List<WorkspaceDefinition> saved,
+                            Map<String, PortraitChoice> portraitChoices, boolean autoImportRecentApps,
+                            MenuPreferences menuPreferences) {
+        this(current, saved, portraitChoices, autoImportRecentApps, menuPreferences,
+                profilesFromChoices(portraitChoices));
+    }
+
+    public WorkspaceLibrary(WorkspaceDefinition current, List<WorkspaceDefinition> saved,
+                            Map<String, PortraitChoice> portraitChoices, boolean autoImportRecentApps,
+                            MenuPreferences menuPreferences,
+                            Map<String, AppDisplayProfile> displayProfiles) {
         if (!WorkspaceDefinition.CURRENT_ID.equals(current.id)) throw new IllegalArgumentException("Invalid draft ID");
+        if (menuPreferences == null) throw new IllegalArgumentException("Invalid menu preferences");
         HashSet<String> ids = new HashSet<>();
         ids.add(current.id);
         for (WorkspaceDefinition definition : saved)
@@ -42,8 +60,40 @@ public final class WorkspaceLibrary {
             if (entry.getValue() == null) throw new IllegalArgumentException("Invalid portrait choice");
             choices.put(entry.getKey(), entry.getValue());
         }
+        Map<String, AppDisplayProfile> profiles = new LinkedHashMap<>();
+        for (Map.Entry<String, AppDisplayProfile> entry : displayProfiles.entrySet()) {
+            validatePackageName(entry.getKey());
+            AppDisplayProfile profile = entry.getValue();
+            if (profile == null) throw new IllegalArgumentException("Invalid display profile");
+            if (!profile.isDefault()) profiles.put(entry.getKey(), profile);
+        }
+        for (Map.Entry<String, PortraitChoice> entry : choices.entrySet()) {
+            profiles.putIfAbsent(entry.getKey(), AppDisplayProfile.fromPortraitChoice(entry.getValue()));
+        }
+        for (Map.Entry<String, AppDisplayProfile> entry : profiles.entrySet()) {
+            PortraitChoice derived = entry.getValue().toPortraitChoice();
+            if (derived != null) choices.put(entry.getKey(), derived);
+            else choices.remove(entry.getKey());
+        }
         this.portraitChoices = Collections.unmodifiableMap(choices);
+        this.displayProfiles = Collections.unmodifiableMap(profiles);
         this.autoImportRecentApps = autoImportRecentApps;
+        this.menuPreferences = menuPreferences;
+    }
+
+    private static Map<String, AppDisplayProfile> profilesFromChoices(Map<String, PortraitChoice> choices) {
+        Map<String, AppDisplayProfile> profiles = new LinkedHashMap<>();
+        for (Map.Entry<String, PortraitChoice> entry : choices.entrySet()) {
+            validatePackageName(entry.getKey());
+            if (entry.getValue() == null) throw new IllegalArgumentException("Invalid portrait choice");
+            profiles.put(entry.getKey(), AppDisplayProfile.fromPortraitChoice(entry.getValue()));
+        }
+        return profiles;
+    }
+
+    public AppDisplayProfile displayProfile(String packageName) {
+        AppDisplayProfile found = displayProfiles.get(packageName);
+        return found == null ? AppDisplayProfile.DEFAULT : found;
     }
 
     public boolean shouldAutoImportRecentApps() {
@@ -51,25 +101,49 @@ public final class WorkspaceLibrary {
     }
 
     public WorkspaceLibrary withAutoImportRecentApps(boolean enabled) {
-        return autoImportRecentApps == enabled ? this : new WorkspaceLibrary(current, saved, portraitChoices, enabled);
+        return autoImportRecentApps == enabled
+                ? this
+                : new WorkspaceLibrary(current, saved, portraitChoices, enabled, menuPreferences, displayProfiles);
+    }
+
+    public WorkspaceLibrary withMenuPreferences(MenuPreferences preferences) {
+        if (preferences == null) throw new IllegalArgumentException("Invalid menu preferences");
+        return menuPreferences.equals(preferences)
+                ? this
+                : new WorkspaceLibrary(current, saved, portraitChoices, autoImportRecentApps, preferences, displayProfiles);
     }
 
     public WorkspaceLibrary withCurrent(WorkspaceDefinition draft) {
-        return new WorkspaceLibrary(draft, saved, portraitChoices, autoImportRecentApps);
+        return new WorkspaceLibrary(draft, saved, portraitChoices, autoImportRecentApps, menuPreferences, displayProfiles);
     }
 
     public WorkspaceLibrary withSaved(List<WorkspaceDefinition> recipes) {
-        return new WorkspaceLibrary(current, recipes, portraitChoices, autoImportRecentApps);
+        return new WorkspaceLibrary(current, recipes, portraitChoices, autoImportRecentApps, menuPreferences, displayProfiles);
     }
 
     /** Choices are shared across the draft and saved recipes. Null restores the undecided state. */
     public WorkspaceLibrary withPortraitChoice(String packageName, PortraitChoice choice) {
         validatePackageName(packageName);
-        if (portraitChoices.get(packageName) == choice) return this;
+        AppDisplayProfile existing = displayProfile(packageName);
+        AppDisplayProfile.Mode nextMode = choice == null
+                ? AppDisplayProfile.Mode.AUTO
+                : (choice == PortraitChoice.FOLLOW ? AppDisplayProfile.Mode.FILL : AppDisplayProfile.Mode.PORTRAIT);
+        return withDisplayProfile(packageName, existing.withMode(nextMode));
+    }
+
+    /** Per-app display shape & content scale, shared across workspaces without mutating saved recipes. */
+    public WorkspaceLibrary withDisplayProfile(String packageName, AppDisplayProfile profile) {
+        validatePackageName(packageName);
+        AppDisplayProfile normalized = profile == null ? AppDisplayProfile.DEFAULT : profile;
+        if (displayProfile(packageName).equals(normalized)) return this;
+        Map<String, AppDisplayProfile> profiles = new LinkedHashMap<>(displayProfiles);
+        if (normalized.isDefault()) profiles.remove(packageName);
+        else profiles.put(packageName, normalized);
         Map<String, PortraitChoice> choices = new LinkedHashMap<>(portraitChoices);
-        if (choice == null) choices.remove(packageName);
-        else choices.put(packageName, choice);
-        return new WorkspaceLibrary(current, saved, choices, autoImportRecentApps);
+        PortraitChoice mapped = normalized.toPortraitChoice();
+        if (mapped == null) choices.remove(packageName);
+        else choices.put(packageName, mapped);
+        return new WorkspaceLibrary(current, saved, choices, autoImportRecentApps, menuPreferences, profiles);
     }
 
     private static void validatePackageName(String packageName) {

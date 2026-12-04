@@ -1,8 +1,12 @@
 package cn.paperfly.workbench.activation;
 
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.os.SystemClock;
+import cn.paperfly.workbench.BuildConfig;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayDeque;
@@ -24,6 +28,35 @@ final class ActivationDiagnostics {
         preferences.edit().putString("activation_trace",String.join("\n",events)).apply();
     }
     synchronized void freezeFailure(){preferences.edit().putString("failure_trace",String.join("\n",events)).apply();}
+    String exportReport(Context context){
+        NotificationManager nm=context.getSystemService(NotificationManager.class);
+        boolean notifEnabled=nm!=null&&nm.areNotificationsEnabled();
+        NotificationChannel channel=nm==null?null:nm.getNotificationChannel(WirelessActivationService.CHANNEL);
+        int channelImportance=channel==null?-1:channel.getImportance();
+        StringBuilder out=new StringBuilder();
+        out.append("OpenWorkbench ").append(BuildConfig.VERSION_NAME).append(" (").append(BuildConfig.VERSION_CODE).append(")\n");
+        out.append("device=").append(Build.MANUFACTURER).append(" / ").append(Build.MODEL)
+                .append(" sdk=").append(Build.VERSION.SDK_INT).append(" (").append(Build.VERSION.RELEASE).append(")\n");
+        out.append("notifications=").append(notifEnabled).append(" channel_importance=").append(channelImportance).append('\n');
+        out.append("debug=").append(AdbDebugState.read(context).diagnostic()).append('\n');
+        out.append("paired=").append(preferences.getBoolean("paired",false))
+                .append(" method=").append(preferences.getString("method","none"))
+                .append(" mode=").append(preferences.getString("connection_mode","none"))
+                .append(" attempts=").append(preferences.getInt("connection_attempts",0))
+                .append(" ports=").append(preferences.getString("attempted_ports",""))
+                .append(" connected=").append(preferences.getInt("connected_port",0)).append('\n');
+        String phase=preferences.getString("last_error_phase",null);
+        String type=preferences.getString("last_error_type",null);
+        String detail=preferences.getString("last_error_detail",null);
+        if(phase!=null||type!=null)out.append("last_error=").append(phase).append(" / ").append(type).append('\n');
+        if(detail!=null&&!detail.isEmpty())out.append("detail=").append(detail.trim()).append('\n');
+        String endpoints=preferences.getString("discovery_endpoints",null);
+        if(endpoints!=null&&!endpoints.isEmpty())out.append("endpoints=").append(endpoints).append('\n');
+        String trace=preferences.getString("failure_trace",null);
+        if(trace==null||trace.isEmpty())trace=preferences.getString("activation_trace","");
+        if(!trace.isEmpty())out.append("trace:\n").append(trace);
+        return out.toString();
+    }
     static String fingerprint(String service){
         if(service==null)return "none";
         try{byte[] hash=MessageDigest.getInstance("SHA-256").digest(service.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8));

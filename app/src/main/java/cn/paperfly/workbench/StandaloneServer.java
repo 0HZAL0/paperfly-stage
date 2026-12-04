@@ -68,7 +68,7 @@ public final class StandaloneServer {
                 }
                 int[] pids = (int[]) android.os.Process.class.getMethod("getPidsForCommands", String[].class)
                         .invoke(null, (Object) new String[]{APP});
-                int pid = pids != null && pids.length == 1 ? pids[0] : -1;
+                int pid = resolveOwnerPid(pids, ownerUid);
                 if (pid < 0) {
                     if (deliveredPid >= 0) service.cleanupLocal();
                     deliveredPid = -1;
@@ -105,6 +105,21 @@ public final class StandaloneServer {
             try { Thread.sleep(delayMs); }
             catch (InterruptedException stopped) { return; }
         }
+    }
+
+    private static int resolveOwnerPid(int[] pids, int ownerUid) {
+        if (pids == null || pids.length == 0) return -1;
+        if (pids.length == 1) return pids[0];
+        int match = -1;
+        for (int candidate : pids) {
+            try {
+                if (android.system.Os.stat("/proc/" + candidate).st_uid == ownerUid) {
+                    if (match >= 0) return -1;
+                    match = candidate;
+                }
+            } catch (android.system.ErrnoException ignored) { }
+        }
+        return match;
     }
 
     /** Same external-provider acquisition as Android's shell `content` command. */

@@ -6,7 +6,6 @@ import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -54,68 +53,118 @@ final class StageMenu {
     static WorkbenchDialog create(Activity activity,View anchor,String app,String memory,boolean fullscreen,boolean multiMember,boolean railActive,boolean railActivityEditable,boolean cardCommands,boolean parallelMode,boolean showPairAxis,Actions actions,Runnable collapseControls,String revealHint){
         boolean hasApp=app!=null;
         StageMenuPresentation presentation=new StageMenuPresentation(hasApp,multiMember,fullscreen,railActive,railActivityEditable,cardCommands,parallelMode,showPairAxis);
-        WorkbenchDialog d=new WorkbenchDialog(activity,parallelMode?"多任务":"工作台",hasApp?app+(parallelMode?" · 当前窗口":" · 当前应用"):"把常用应用，放在一起",600).anchoredTo(anchor);
+        WorkbenchDialog d=new WorkbenchDialog(activity,parallelMode?"多任务":"工作台",null,480).anchoredTo(anchor).menuSurface();
+        headerRow(d,hasApp?app:(parallelMode?"多任务":"工作台"),hasApp,memory,actions::memory);
         topCards(d,presentation.topRows(),parallelMode,actions);
-        memoryRow(d,memory,actions::memory);
-        LinearLayout columns=new LinearLayout(d.getContext());columns.setBaselineAligned(false);LinearLayout.LayoutParams columnsParams=new LinearLayout.LayoutParams(-1,-2);columnsParams.topMargin=WorkbenchUi.dp(d.getContext(),12);
+        LinearLayout columns=new LinearLayout(d.getContext());columns.setBaselineAligned(false);
+        LinearLayout.LayoutParams columnsParams=new LinearLayout.LayoutParams(-1,-2);
+        columnsParams.topMargin=WorkbenchUi.dp(d.getContext(),12);
         if(hasApp){
-            LinearLayout current=group(d,parallelMode?"当前窗口":"当前应用",presentation.currentApplicationRows(),parallelMode,actions);columns.addView(current,new LinearLayout.LayoutParams(0,-1,1));
+            LinearLayout current=group(d,parallelMode?"当前窗口":"当前应用",presentation.currentApplicationRows(),parallelMode,actions);
+            columns.addView(current,new LinearLayout.LayoutParams(0,-2,1));
         }
         LinearLayout workspace=group(d,parallelMode?"多任务":"工作台",presentation.workspaceRows(),parallelMode,actions);
-        LinearLayout.LayoutParams workspaceParams=new LinearLayout.LayoutParams(0,-1,1);if(hasApp)workspaceParams.leftMargin=WorkbenchUi.dp(d.getContext(),10);columns.addView(workspace,workspaceParams);
+        LinearLayout.LayoutParams workspaceParams=new LinearLayout.LayoutParams(0,-2,1);
+        if(hasApp)workspaceParams.leftMargin=WorkbenchUi.dp(d.getContext(),10);
+        columns.addView(workspace,workspaceParams);
         d.body.addView(columns,columnsParams);
-        if(hasApp)d.action("关闭当前窗口",false,()->d.runAfterDismiss(actions::remove)).setContentDescription("关闭当前应用窗口，保留其他窗口");
+        hairline(d,10);
+        if(hasApp){
+            Button close=d.action("关闭当前窗口",false,()->d.runAfterDismiss(actions::remove));
+            styleFooterButton(close,WorkbenchUi.TILE,WorkbenchUi.LINE,WorkbenchUi.INK);
+            close.setContentDescription("关闭当前应用窗口，保留其他窗口");
+        }
         Button exit=d.action("退出工作台",false,()->d.runAfterDismiss(actions::exit));
-        exit.setTextColor(WorkbenchUi.DANGER);
-        exit.setBackground(WorkbenchUi.touchBorder(d.getContext(),WorkbenchUi.DANGER_SURFACE,0x44ff8c82,14));
+        styleFooterButton(exit,WorkbenchUi.DANGER_SURFACE,0x44ff8c82,WorkbenchUi.DANGER);
         return d;
     }
     static void updateMemorySummary(WorkbenchDialog dialog,String memory){
         TextView value=dialog.body.findViewWithTag(MEMORY_VALUE_TAG);if(value==null)return;
         value.setText(memory);View row=(View)value.getParent();row.setContentDescription("内存占用，"+memory+"，点击查看详情");
     }
+    private static void headerRow(WorkbenchDialog d,String title,boolean hasApp,String memory,Runnable memoryAction){
+        Context c=d.getContext();
+        LinearLayout bar=new LinearLayout(c);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(WorkbenchUi.dp(c,4),0,WorkbenchUi.dp(c,2),WorkbenchUi.dp(c,10));
+        if(hasApp){
+            View dot=new View(c);
+            dot.setBackground(WorkbenchUi.shape(c,WorkbenchUi.SUCCESS,4));
+            LinearLayout.LayoutParams dotParams=new LinearLayout.LayoutParams(WorkbenchUi.dp(c,8),WorkbenchUi.dp(c,8));
+            dotParams.rightMargin=WorkbenchUi.dp(c,8);
+            bar.addView(dot,dotParams);
+        }
+        TextView name=WorkbenchUi.text(c,title,15,WorkbenchUi.INK);
+        name.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        name.setMaxLines(1);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        bar.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+
+        LinearLayout chip=new LinearLayout(c);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setPadding(WorkbenchUi.dp(c,10),WorkbenchUi.dp(c,6),WorkbenchUi.dp(c,8),WorkbenchUi.dp(c,6));
+        chip.setBackground(WorkbenchUi.touchBorder(c,WorkbenchUi.GROUP,WorkbenchUi.LINE,99));
+        chip.setFocusable(true);
+        chip.setContentDescription("内存占用，"+memory+"，点击查看详情");
+        chip.setTooltipText("查看内存详情");
+        TextView prefix=WorkbenchUi.text(c,"内存",12,WorkbenchUi.MUTED);
+        prefix.setMaxLines(1);
+        chip.addView(prefix);
+        TextView value=WorkbenchUi.text(c,memory,12,0xe6eef2f7);
+        value.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        value.setMaxLines(1);value.setTag(MEMORY_VALUE_TAG);
+        LinearLayout.LayoutParams valueParams=new LinearLayout.LayoutParams(-2,-2);
+        valueParams.leftMargin=WorkbenchUi.dp(c,5);
+        chip.addView(value,valueParams);
+        ImageView next=WorkbenchUi.icon(c,WorkbenchIcon.Kind.NEXT,WorkbenchUi.MUTED);
+        LinearLayout.LayoutParams nextParams=new LinearLayout.LayoutParams(WorkbenchUi.dp(c,13),WorkbenchUi.dp(c,13));
+        nextParams.leftMargin=WorkbenchUi.dp(c,4);
+        chip.addView(next,nextParams);
+        chip.setOnClickListener(v->d.runAfterDismiss(memoryAction));
+        LinearLayout.LayoutParams chipParams=new LinearLayout.LayoutParams(-2,-2);
+        chipParams.leftMargin=WorkbenchUi.dp(c,10);
+        bar.addView(chip,chipParams);
+        d.body.addView(bar);
+        hairline(d,0);
+    }
+    private static void hairline(WorkbenchDialog d,int topMarginDp){
+        Context c=d.getContext();
+        View line=new View(c);
+        line.setBackgroundColor(0x16ffffff);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,Math.max(1,WorkbenchUi.dp(c,1)));
+        lp.topMargin=WorkbenchUi.dp(c,topMarginDp);
+        d.body.addView(line,lp);
+    }
+    private static void styleFooterButton(Button button,int fill,int stroke,int textColor){
+        Context c=button.getContext();
+        button.setTextColor(textColor);
+        button.setMinHeight(WorkbenchUi.dp(c,42));
+        button.setMinimumHeight(WorkbenchUi.dp(c,42));
+        button.setBackground(WorkbenchUi.touchBorder(c,fill,stroke,21));
+        LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)button.getLayoutParams();
+        lp.height=WorkbenchUi.dp(c,42);
+        button.setLayoutParams(lp);
+    }
     private static void topCards(WorkbenchDialog d,List<StageMenuPresentation.Row> rows,boolean parallelMode,Actions actions){
         Context c=d.getContext();LinearLayout cards=new LinearLayout(c);cards.setBaselineAligned(false);
+        LinearLayout.LayoutParams cardsParams=new LinearLayout.LayoutParams(-1,-2);
+        cardsParams.topMargin=WorkbenchUi.dp(c,12);
         for(StageMenuPresentation.Row row:rows){
             Action action=action(row,parallelMode,actions);LinearLayout card=WorkbenchUi.column(c);card.setGravity(Gravity.CENTER);
-            card.setPadding(WorkbenchUi.dp(c,8),WorkbenchUi.dp(c,10),WorkbenchUi.dp(c,8),WorkbenchUi.dp(c,10));
-            boolean active=row.accentBackground();
-            card.setBackground(WorkbenchUi.touchBorder(c,row.backgroundColor(),active?0x66ffffff:WorkbenchUi.LINE,18));
+            card.setPadding(WorkbenchUi.dp(c,6),WorkbenchUi.dp(c,10),WorkbenchUi.dp(c,6),WorkbenchUi.dp(c,10));
+            card.setBackground(WorkbenchUi.touchBorder(c,row.backgroundColor(),row.borderColor(),16));
             card.setFocusable(true);card.setEnabled(row.enabled);card.setAlpha(row.enabled?1f:.38f);
             card.setContentDescription(row.contentDescription(action.description));card.setTooltipText(action.description);
-            FrameLayout badge=new FrameLayout(c);
-            badge.setBackground(WorkbenchUi.shape(c,active?0x1c0b192c:0x1cffffff,11));
-            badge.addView(WorkbenchUi.icon(c,action.icon,row.iconColor()),new FrameLayout.LayoutParams(WorkbenchUi.dp(c,19),WorkbenchUi.dp(c,19),Gravity.CENTER));
-            card.addView(badge,new LinearLayout.LayoutParams(WorkbenchUi.dp(c,32),WorkbenchUi.dp(c,32)));
-            TextView label=WorkbenchUi.text(c,action.label,13,row.labelColor());label.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));label.setGravity(Gravity.CENTER);label.setMaxLines(1);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams labelParams=new LinearLayout.LayoutParams(-1,-2);labelParams.topMargin=WorkbenchUi.dp(c,6);card.addView(label,labelParams);
-            if(action.status!=null){
-                TextView state=WorkbenchUi.text(c,action.status,11,active?0xb80b192c:WorkbenchUi.MUTED);
-                state.setGravity(Gravity.CENTER);state.setMaxLines(1);
-                LinearLayout.LayoutParams stateParams=new LinearLayout.LayoutParams(-1,-2);stateParams.topMargin=WorkbenchUi.dp(c,2);card.addView(state,stateParams);
-            }
+            card.addView(WorkbenchUi.icon(c,action.icon,row.iconColor()),new LinearLayout.LayoutParams(WorkbenchUi.dp(c,20),WorkbenchUi.dp(c,20)));
+            TextView label=WorkbenchUi.text(c,action.label,12,row.labelColor());label.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));label.setGravity(Gravity.CENTER);label.setMaxLines(1);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams labelParams=new LinearLayout.LayoutParams(-1,-2);labelParams.topMargin=WorkbenchUi.dp(c,7);card.addView(label,labelParams);
             card.setOnClickListener(v->d.runAfterDismiss(action.action));
-            LinearLayout.LayoutParams cardParams=new LinearLayout.LayoutParams(0,WorkbenchUi.dp(c,100),1);if(cards.getChildCount()>0)cardParams.leftMargin=WorkbenchUi.dp(c,7);cards.addView(card,cardParams);
+            LinearLayout.LayoutParams cardParams=new LinearLayout.LayoutParams(0,WorkbenchUi.dp(c,78),1);if(cards.getChildCount()>0)cardParams.leftMargin=WorkbenchUi.dp(c,7);cards.addView(card,cardParams);
         }
-        d.body.addView(cards);
-    }
-    private static void memoryRow(WorkbenchDialog d,String memory,Runnable action){
-        Context c=d.getContext();LinearLayout row=WorkbenchUi.row(c,WorkbenchIcon.Kind.MEMORY,"内存占用",null,false,false);
-        row.setMinimumHeight(WorkbenchUi.dp(c,52));
-        row.setBackground(WorkbenchUi.touchBorder(c,WorkbenchUi.GROUP,0x1effffff,14));
-        row.setContentDescription("内存占用，"+memory+"，点击查看详情");row.setTooltipText("查看内存详情");
-        TextView value=WorkbenchUi.text(c,memory,14,WorkbenchUi.ACCENT);value.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));value.setMaxLines(1);value.setTag(MEMORY_VALUE_TAG);
-        LinearLayout.LayoutParams valueParams=new LinearLayout.LayoutParams(-2,-2);valueParams.leftMargin=WorkbenchUi.dp(c,12);row.addView(value,valueParams);
-        ImageView next=WorkbenchUi.icon(c,WorkbenchIcon.Kind.NEXT,WorkbenchUi.MUTED);
-        LinearLayout.LayoutParams nextParams=new LinearLayout.LayoutParams(WorkbenchUi.dp(c,15),WorkbenchUi.dp(c,15));nextParams.leftMargin=WorkbenchUi.dp(c,6);row.addView(next,nextParams);
-        LinearLayout.LayoutParams rowParams=new LinearLayout.LayoutParams(-1,-2);rowParams.topMargin=WorkbenchUi.dp(c,10);d.body.addView(row,rowParams);
-        row.setOnClickListener(v->d.runAfterDismiss(action));
+        d.body.addView(cards,cardsParams);
     }
     private static LinearLayout group(WorkbenchDialog d,String label,List<StageMenuPresentation.Row> rows,boolean parallelMode,Actions actions){
         Context c=d.getContext();LinearLayout group=WorkbenchUi.column(c);
-        group.setBackground(WorkbenchUi.groupCard(c,16));
-        group.setPadding(WorkbenchUi.dp(c,8),WorkbenchUi.dp(c,10),WorkbenchUi.dp(c,8),WorkbenchUi.dp(c,8));
-        TextView heading=WorkbenchUi.text(c,label,12,WorkbenchUi.MUTED);heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));heading.setPadding(WorkbenchUi.dp(c,8),0,0,WorkbenchUi.dp(c,6));group.addView(heading);
+        TextView heading=WorkbenchUi.text(c,label,11,0x85e0e4ea);heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));heading.setPadding(WorkbenchUi.dp(c,8),0,0,WorkbenchUi.dp(c,4));group.addView(heading);
         for(StageMenuPresentation.Row row:rows)command(d,group,action(row,parallelMode,actions));
         return group;
     }
@@ -143,12 +192,12 @@ final class StageMenu {
         }
     }
     private static void command(WorkbenchDialog d,LinearLayout group,Action action){
-        Context c=d.getContext();LinearLayout row=new LinearLayout(c);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(WorkbenchUi.dp(c,58));row.setPadding(WorkbenchUi.dp(c,8),WorkbenchUi.dp(c,6),WorkbenchUi.dp(c,8),WorkbenchUi.dp(c,6));
-        row.setBackground(WorkbenchUi.touch(c,0,12));row.setFocusable(true);row.setContentDescription(action.label+"，"+action.description);row.setTooltipText(action.description);
-        FrameLayout badge=new FrameLayout(c);badge.setBackground(WorkbenchUi.shape(c,WorkbenchUi.FIELD,10));ImageView icon=WorkbenchUi.icon(c,action.icon,WorkbenchUi.ACCENT);
-        FrameLayout.LayoutParams iconParams=new FrameLayout.LayoutParams(WorkbenchUi.dp(c,19),WorkbenchUi.dp(c,19),Gravity.CENTER);badge.addView(icon,iconParams);row.addView(badge,new LinearLayout.LayoutParams(WorkbenchUi.dp(c,36),WorkbenchUi.dp(c,36)));
-        LinearLayout words=WorkbenchUi.column(c);TextView label=WorkbenchUi.text(c,action.label,15,WorkbenchUi.INK);label.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));label.setMaxLines(1);label.setEllipsize(android.text.TextUtils.TruncateAt.END);words.addView(label);
-        TextView detail=WorkbenchUi.text(c,action.description,12,WorkbenchUi.MUTED);detail.setMaxLines(2);detail.setEllipsize(android.text.TextUtils.TruncateAt.END);detail.setPadding(0,WorkbenchUi.dp(c,3),0,0);words.addView(detail);
-        LinearLayout.LayoutParams wordsParams=new LinearLayout.LayoutParams(0,-2,1);wordsParams.leftMargin=WorkbenchUi.dp(c,10);row.addView(words,wordsParams);group.addView(row);row.setOnClickListener(v->d.runAfterDismiss(action.action));
+        Context c=d.getContext();LinearLayout row=new LinearLayout(c);row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(WorkbenchUi.dp(c,44));row.setPadding(WorkbenchUi.dp(c,8),WorkbenchUi.dp(c,6),WorkbenchUi.dp(c,8),WorkbenchUi.dp(c,6));
+        row.setBackground(WorkbenchUi.touch(c,0,11));row.setFocusable(true);row.setContentDescription(action.label+"，"+action.description);row.setTooltipText(action.description);
+        ImageView icon=WorkbenchUi.icon(c,action.icon,0xc8e4e8ef);
+        row.addView(icon,new LinearLayout.LayoutParams(WorkbenchUi.dp(c,18),WorkbenchUi.dp(c,18)));
+        TextView label=WorkbenchUi.text(c,action.label,14,WorkbenchUi.INK);label.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));label.setMaxLines(1);label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams labelParams=new LinearLayout.LayoutParams(0,-2,1);labelParams.leftMargin=WorkbenchUi.dp(c,10);row.addView(label,labelParams);
+        group.addView(row);row.setOnClickListener(v->d.runAfterDismiss(action.action));
     }
 }

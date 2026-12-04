@@ -3,9 +3,6 @@ package cn.paperfly.workbench;
 import android.app.Activity;
 import android.graphics.Insets;
 import android.graphics.Rect;
-import android.graphics.RenderEffect;
-import android.graphics.Shader;
-import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -22,12 +19,11 @@ final class HostModalSurface {
     private final View previousFocus;
     private final List<View> hidden=new ArrayList<>();
     private final List<Integer> accessibility=new ArrayList<>();
-    private final List<View> blurred=new ArrayList<>();
     private boolean showing,exiting;
 
     HostModalSurface(Activity activity,View panel,Runnable dismiss,Runnable fit){
         host=activity.findViewById(android.R.id.content);this.panel=panel;previousFocus=activity.getCurrentFocus();
-        overlay=new FrameLayout(activity);overlay.setBackgroundColor(0x4a080a0e);
+        overlay=new FrameLayout(activity);overlay.setBackgroundColor(0x5e080a0e);
         overlay.setClickable(true);overlay.setOnClickListener(v->dismiss.run());
         overlay.setTranslationZ(WorkbenchUi.dp(panel.getContext(),100));
         overlay.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{if(showing&&(r-l!=or-ol||b-t!=ob-ot))fit.run();});
@@ -42,7 +38,6 @@ final class HostModalSurface {
         for(int i=0;i<host.getChildCount();i++){
             View child=host.getChildAt(i);hidden.add(child);accessibility.add(child.getImportantForAccessibility());
             child.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.S){float radius=WorkbenchUi.dp(panel.getContext(),6);child.setRenderEffect(RenderEffect.createBlurEffect(radius,radius,Shader.TileMode.CLAMP));blurred.add(child);}
         }
         panel.setClickable(true);panel.setFocusableInTouchMode(true);
         panel.setElevation(WorkbenchUi.dp(panel.getContext(),24));
@@ -81,7 +76,6 @@ final class HostModalSurface {
         panel.animate().alpha(0f).scaleX(.96f).scaleY(.96f).translationY(WorkbenchUi.dp(panel.getContext(),6)).setDuration(115).setInterpolator(new DecelerateInterpolator()).start();
     }
     private void restoreHostState(){
-        if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.S)for(View child:blurred)child.setRenderEffect(null);blurred.clear();
         for(int i=0;i<hidden.size();i++)hidden.get(i).setImportantForAccessibility(accessibility.get(i));
         hidden.clear();accessibility.clear();
         if(previousFocus!=null&&previousFocus.isAttachedToWindow())previousFocus.requestFocus();

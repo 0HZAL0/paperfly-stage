@@ -6,19 +6,36 @@ import android.os.IBinder;
 import android.os.SystemClock;
 import android.util.Log;
 import java.lang.reflect.Method;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.IntPredicate;
+import java.util.function.LongSupplier;
 
 /** Refreshes only engine-owned display power groups when their live window receives input or focus. */
 @SuppressLint({"PrivateApi", "BlockedPrivateApi"})
 final class LivePower {
+    static final long DEFAULT_ACTIVITY_INTERVAL_MS = 800L;
+
     interface Backend {
         void activity(int display) throws Exception;
         void wake(int display) throws Exception;
     }
     private final Backend backend;
     private final IntPredicate off;
+    private final LongSupplier clock;
+    private final long minIntervalMs;
+    private final Map<Integer, Long> lastActivityMs = new ConcurrentHashMap<>();
 
-    LivePower(Backend backend,IntPredicate off){this.backend=backend;this.off=off;}
+    LivePower(Backend backend, IntPredicate off) {
+        this(backend, off, () -> 0L, 0L);
+    }
+
+    LivePower(Backend backend, IntPredicate off, LongSupplier clock, long minIntervalMs) {
+        this.backend = backend;
+        this.off = off;
+        this.clock = clock;
+        this.minIntervalMs = Math.max(0L, minIntervalMs);
+    }
 
     static LivePower create(Context context){
         try{
@@ -38,15 +55,34 @@ final class LivePower {
             };
             return new LivePower(backend,id->{
                 try{return !((Boolean)interactive.invoke(remote,id));}catch(Exception error){throw new RuntimeException(error);}
-            });
+            },SystemClock::uptimeMillis,DEFAULT_ACTIVITY_INTERVAL_MS);
         }catch(Exception|LinkageError error){Log.w("WorkbenchLive","Per-display power controls unavailable",error);return null;}
     }
 
     void input(int display){
-        try{backend.activity(display);}catch(Exception|LinkageError ignored){}
+        long now = clock.getAsLong();
+        if (minIntervalMs > 0L) {
+            Long previous = lastActivityMs.get(display);
+            if (previous != null && now - previous >= 0L && now - previous < minIntervalMs) return;
+        }
+        try {
+            backend.activity(display);
+            if (minIntervalMs > 0L) lastActivityMs.put(display, now);
+        } catch (Exception | LinkageError ignored) {}
     }
     void focus(int display){
-        try{if(off.test(display))backend.wake(display);backend.activity(display);}
-        catch(Exception|LinkageError ignored){}
+        long now = clock.getAsLong();
+        if (minIntervalMs > 0L) {
+            Long previous = lastActivityMs.get(display);
+            if (previous != null && now - previous >= 0L && now - previous < minIntervalMs) return;
+        }
+        try {
+            if (off.test(display)) backend.wake(display);
+            backend.activity(display);
+            if (minIntervalMs > 0L) lastActivityMs.put(display, now);
+        } catch (Exception | LinkageError ignored) {}
+    }
+    void forget(int display){
+        lastActivityMs.remove(display);
     }
 }

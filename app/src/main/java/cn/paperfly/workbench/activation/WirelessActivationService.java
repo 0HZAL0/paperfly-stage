@@ -13,15 +13,21 @@ import cn.paperfly.workbench.R;
 /** A user-started pairing session keeps discovery alive while the system pairing dialog is open. */
 public final class WirelessActivationService extends Service implements WirelessActivation.Listener {
     public static final String PREPARE="prepare",PAIR="pair",CONNECT="connect",CANCEL="cancel";
-    private static final String CHANNEL="wireless_activation",REPLY="pairing_code";
+    static final String CHANNEL="wireless_activation_v2";
+    private static final String LEGACY_CHANNEL="wireless_activation",REPLY="pairing_code";
     private static final int NOTIFICATION=41;
     private final Handler main=new Handler(Looper.getMainLooper());
     private WirelessActivation activation;
     private boolean listening;
+    private int alertedPairingPort;
     private final Runnable expire=()->{if(activation!=null)activation.cancel();stopSelf();};
     @Override public void onCreate(){
-        super.onCreate();getSystemService(NotificationManager.class).createNotificationChannel(
-                new NotificationChannel(CHANNEL,"无线激活",NotificationManager.IMPORTANCE_DEFAULT));
+        super.onCreate();
+        NotificationManager notifications=getSystemService(NotificationManager.class);
+        notifications.deleteNotificationChannel(LEGACY_CHANNEL);
+        NotificationChannel channel=new NotificationChannel(CHANNEL,"无线激活",NotificationManager.IMPORTANCE_HIGH);
+        channel.setDescription("在系统无线调试配对弹窗打开时输入 6 位配对码");
+        notifications.createNotificationChannel(channel);
         activation=WirelessActivation.get(this);
     }
     @Override public int onStartCommand(Intent intent,int flags,int id){
@@ -45,9 +51,15 @@ public final class WirelessActivationService extends Service implements Wireless
             getSystemService(NotificationManager.class).notify(42,new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_workbench)
                     .setContentTitle("工作台已激活").setContentText("点击回到开放工作台，无需保持调试连接")
                     .setContentIntent(open).setAutoCancel(true).build());stopSelf();
-        }else getSystemService(NotificationManager.class).notify(NOTIFICATION,notification(state));
+        }else{
+            boolean alert=state.pairingPort!=0&&state.pairingPort!=alertedPairingPort;
+            if(alert)alertedPairingPort=state.pairingPort;
+            else if(state.pairingPort==0)alertedPairingPort=0;
+            getSystemService(NotificationManager.class).notify(NOTIFICATION,notification(state,alert));
+        }
     }
-    private Notification notification(WirelessActivation.Snapshot state){
+    private Notification notification(WirelessActivation.Snapshot state){return notification(state,false);}
+    private Notification notification(WirelessActivation.Snapshot state,boolean alert){
         Intent open=new Intent(this,WirelessActivationActivity.class).putExtra(WirelessActivationActivity.RETURN_AFTER_ACTIVATION,true).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent content=PendingIntent.getActivity(this,0,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         Intent reply=new Intent(this,WirelessActivationService.class).setAction(PAIR);
@@ -58,10 +70,16 @@ public final class WirelessActivationService extends Service implements Wireless
         Notification.Action action=new Notification.Action.Builder(null,"输入配对码",pairing).addRemoteInput(input).build();
         Intent cancel=new Intent(this,WirelessActivationService.class).setAction(CANCEL);
         PendingIntent stopping=PendingIntent.getService(this,2,cancel,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_workbench).setContentTitle("开放工作台 · 无线激活")
+        Notification.Builder builder=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_workbench).setContentTitle("开放工作台 · 无线激活")
                 .setContentText(state.message).setStyle(new Notification.BigTextStyle().bigText(state.message+"\n请保持系统配对弹窗打开，再下拉通知输入配对码。"))
-                .setContentIntent(content).setOnlyAlertOnce(true).setOngoing(true)
-                .addAction(action).addAction(new Notification.Action.Builder(null,"取消",stopping).build()).build();
+                .setContentIntent(content).setCategory(Notification.CATEGORY_STATUS).setOnlyAlertOnce(!alert).setOngoing(true)
+                .addAction(action);
+        if(state.paired&&!state.busy&&state.pairingPort==0){
+            Intent connectIntent=new Intent(this,WirelessActivationService.class).setAction(CONNECT);
+            PendingIntent connectAction=PendingIntent.getForegroundService(this,4,connectIntent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+            builder.addAction(new Notification.Action.Builder(null,"连接并继续",connectAction).build());
+        }
+        return builder.addAction(new Notification.Action.Builder(null,"取消",stopping).build()).build();
     }
     @Override public void onDestroy(){
         main.removeCallbacks(expire);if(listening){activation.unobserve(this);activation.discover(this,false);}super.onDestroy();

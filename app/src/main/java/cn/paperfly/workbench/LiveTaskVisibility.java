@@ -26,6 +26,16 @@ final class LiveTaskVisibility implements LiveWindowActivity.Backend {
     }
 
     @Override public void apply(List<LiveWindowActivity.Task> tasks,boolean active,Set<Object> inputTokens)throws Exception{
+        if(active&&LiveCanvasPolicy.needsTaskRevealTransition(android.os.Build.MANUFACTURER,
+                android.os.Build.DEVICE,android.os.Build.VERSION.SDK_INT)){
+            Object transaction=transactions.create();
+            for(LiveWindowActivity.Task task:tasks)if(inputTokens.contains(task.token))
+                transactions.setFocusableIfSupported(transaction,task.token,true);
+            transactions.apply(transaction);
+            for(LiveWindowActivity.Task task:tasks)transactions.show(task.token,true);
+            Log.i("WorkbenchLive","VISIBILITY transition tasks="+tasks.size()+" inputTokens="+inputTokens.size());
+            return;
+        }
         Object transaction=transactions.create();
         for(LiveWindowActivity.Task task:tasks){
             transactions.setHidden(transaction,task.token,!active);

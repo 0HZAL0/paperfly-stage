@@ -15,6 +15,7 @@ final class StageMenuPresentation {
         private static final int ON_ACCENT=WorkbenchUi.ON_ACCENT;
         boolean accentBackground(){return toggle&&checked&&enabled;}
         int backgroundColor(){return accentBackground()?WorkbenchUi.ACCENT:WorkbenchUi.TILE;}
+        int borderColor(){return accentBackground()?0x66ffffff:WorkbenchUi.LINE;}
         int iconColor(){return accentBackground()?ON_ACCENT:WorkbenchUi.ACCENT;}
         int labelColor(){return accentBackground()?ON_ACCENT:WorkbenchUi.INK;}
         String contentDescription(String description){return label+"，"+(toggle?(checked?"已开启":"已关闭")+"，":"")+description;}

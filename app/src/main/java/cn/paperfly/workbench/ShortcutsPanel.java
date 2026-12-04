@@ -18,7 +18,7 @@ final class ShortcutsPanel {
         LinearLayout box = dialog.body;
 
         dialog.switchRow(WorkbenchIcon.Kind.SHORTCUT, "多指手势",
-                "四指或五指横滑切窗、捏合回桌面（仅本次会话生效）", gesturesEnabled, toggleGestures);
+                "四指或五指横滑切窗、捏合回桌面", gesturesEnabled, toggleGestures);
 
         WorkbenchUi.section(box, "触控手势");
         LinearLayout gestures = groupBox(c);

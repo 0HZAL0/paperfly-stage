@@ -13,7 +13,7 @@ final class WorkbenchDialog extends Dialog {
     final LinearLayout body;
     private final Activity activity;
     private final Panel panel;
-    private final LinearLayout footer;
+    private final LinearLayout heading, footer;
     private final int preferredWidth;
     private View anchor;
     private HostModalSurface hostSurface;
@@ -22,7 +22,7 @@ final class WorkbenchDialog extends Dialog {
         super(activity,R.style.WorkbenchDialogTheme);this.activity=activity;preferredWidth=widthDp;requestWindowFeature(Window.FEATURE_NO_TITLE);
         Context c=getContext();panel=new Panel(c);panel.setAccessibilityPaneTitle(title);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(16),dp(16),dp(16),dp(16));
         panel.setBackground(WorkbenchUi.glass(c,26));panel.setClipToOutline(true);
-        LinearLayout heading=new LinearLayout(c);heading.setGravity(Gravity.CENTER_VERTICAL);heading.setPadding(dp(8),0,0,dp(12));
+        heading=new LinearLayout(c);heading.setGravity(Gravity.CENTER_VERTICAL);heading.setPadding(dp(8),0,0,dp(12));
         LinearLayout words=WorkbenchUi.column(c);TextView name=WorkbenchUi.text(c,title,22,WorkbenchUi.INK);name.setTypeface(android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL));words.addView(name);
         if(subtitle!=null&&!subtitle.isEmpty()){TextView detail=WorkbenchUi.text(c,subtitle,12,WorkbenchUi.MUTED);detail.setPadding(0,dp(6),dp(4),0);detail.setMaxLines(2);detail.setEllipsize(android.text.TextUtils.TruncateAt.END);words.addView(detail);}
         heading.addView(words,new LinearLayout.LayoutParams(0,-2,1));ImageButton close=WorkbenchUi.iconButton(c,WorkbenchIcon.Kind.CLOSE,"关闭"+title);close.setBackground(WorkbenchUi.touch(c,WorkbenchUi.FIELD,22));close.setOnClickListener(v->dismiss());heading.addView(close,new LinearLayout.LayoutParams(dp(40),dp(40)));panel.addView(heading);
@@ -36,6 +36,14 @@ final class WorkbenchDialog extends Dialog {
     }
     WorkbenchDialog anchoredTo(View view){anchor=view;return this;}
     WorkbenchDialog panelSurface(){panel.setBackground(WorkbenchUi.panel(getContext(),22));return this;}
+    WorkbenchDialog menuSurface(){
+        Context c=getContext();
+        panel.setBackground(WorkbenchUi.glass(c,24));
+        panel.setPadding(dp(14),dp(14),dp(14),dp(14));
+        heading.setVisibility(View.GONE);
+        footer.setPadding(0,dp(10),0,0);
+        return this;
+    }
     Button action(String label,boolean primary,Runnable action){Button button=WorkbenchUi.button(getContext(),label,primary);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);if(footer.getChildCount()>0)lp.leftMargin=dp(10);footer.addView(button,lp);footer.setVisibility(View.VISIBLE);button.setOnClickListener(v->action.run());return button;}
     void runAfterDismiss(Runnable action){dismiss();activity.getWindow().getDecorView().post(action);}
     void row(WorkbenchIcon.Kind icon,String label,String detail,boolean arrow,boolean danger,Runnable action){LinearLayout row=WorkbenchUi.row(getContext(),icon,label,detail,arrow,danger);body.addView(row);row.setOnClickListener(v->runAfterDismiss(action));}

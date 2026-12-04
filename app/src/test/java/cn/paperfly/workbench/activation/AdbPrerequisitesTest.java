@@ -18,4 +18,19 @@ public final class AdbPrerequisitesTest {
     @Test public void wirelessOffIsReportedBeforeDiscoveryFailure(){
         assertTrue(AdbPrerequisites.connectionHint("HONOR",1,0,1).contains("无线调试已关闭"));
     }
+    @Test public void xiaomiNeedsSecuritySettingsGuidance(){
+        assertTrue(AdbPrerequisites.needsXiaomiSecurityGuide("Xiaomi"));
+        assertTrue(AdbPrerequisites.needsXiaomiSecurityGuide("Redmi"));
+        assertTrue(AdbPrerequisites.needsXiaomiSecurityGuide("POCO"));
+        assertFalse(AdbPrerequisites.needsXiaomiSecurityGuide("HONOR"));
+        assertFalse(AdbPrerequisites.needsXiaomiSecurityGuide("samsung"));
+        assertTrue(AdbPrerequisites.connectionHint("Xiaomi",1,1,-1).contains("USB 调试（安全设置）"));
+    }
+    @Test public void xiaomiUsersSeeSecureInputGuidanceBeforeActivation(){
+        assertTrue(AdbPrerequisites.needsSecureInputGuide("Xiaomi"));
+        assertTrue(AdbPrerequisites.needsSecureInputGuide("xiaomi"));
+        assertTrue(AdbPrerequisites.needsSecureInputGuide("Redmi"));
+        assertFalse(AdbPrerequisites.needsSecureInputGuide("HONOR"));
+        assertFalse(AdbPrerequisites.needsSecureInputGuide("Google"));
+    }
 }

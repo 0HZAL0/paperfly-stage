@@ -52,4 +52,11 @@ public class LiveDisplayFlagsTest {
                 | Api31DisplayManager.VIRTUAL_DISPLAY_FLAG_TRUSTED;
         assertEquals(expected, LiveDisplay.virtualDisplayFlags(Api31DisplayManager.class, BASE));
     }
+
+    @Test public void resolveRefreshRateSelectsHighestSupportedOverIdleActiveRate() {
+        assertEquals(144f, LiveDisplay.resolveRefreshRate(60f, new float[]{60f, 90f, 120f, 144f}), 0.01f);
+        assertEquals(120f, LiveDisplay.resolveRefreshRate(120f, new float[]{60f, 90f}), 0.01f);
+        assertEquals(60f, LiveDisplay.resolveRefreshRate(60f, null), 0.01f);
+        assertEquals(0f, LiveDisplay.resolveRefreshRate(0f, new float[0]), 0.01f);
+    }
 }

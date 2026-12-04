@@ -99,6 +99,14 @@ public final class ShizukuActivation {
     public void removeListener(Runnable listener) { listeners.remove(listener); }
     public boolean isActivating() { return binding != null; }
 
+    public boolean rootRequiresAndroid14() {
+        try {
+            return Shizuku.pingBinder() && Shizuku.getUid() == 0 && Build.VERSION.SDK_INT < 34;
+        } catch (RuntimeException disconnected) {
+            return false;
+        }
+    }
+
     public State state() {
         if (binding != null || stopping != null) return State.CONNECTING;
         if (ActivationHost.shizukuReady()) return State.CONNECTED;
