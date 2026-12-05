@@ -9,7 +9,6 @@ import java.util.Set;
 
 /** Pure Java decision policy for terminating a closed single window's tasks and background process. */
 final class TaskTerminationPolicy {
-    static final String WORKBENCH_PACKAGE = "cn.paperfly.workbench";
 
     private TaskTerminationPolicy() {}
 
@@ -53,7 +52,7 @@ final class TaskTerminationPolicy {
 
     static boolean canForceStop(String targetPackage, int targetUser, Collection<PeerWindow> remainingWindows) {
         if (targetPackage == null || targetPackage.isEmpty()) return false;
-        if (WORKBENCH_PACKAGE.equals(targetPackage)) return false;
+        if (WorkbenchIdentity.isWorkbench(targetPackage)) return false;
         if (targetUser < 0) return false;
         if (remainingWindows != null) {
             for (PeerWindow peer : remainingWindows) {
@@ -99,7 +98,7 @@ final class TaskTerminationPolicy {
         if (knownTaskId >= 0
                 && targetPackage != null
                 && !targetPackage.isEmpty()
-                && !WORKBENCH_PACKAGE.equals(targetPackage)
+                && !WorkbenchIdentity.isWorkbench(targetPackage)
                 && (remainingTaskIds == null || !remainingTaskIds.contains(knownTaskId))) {
             removeIds.add(knownTaskId);
         }

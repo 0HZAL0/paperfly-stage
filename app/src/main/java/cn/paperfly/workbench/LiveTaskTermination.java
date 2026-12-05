@@ -104,7 +104,7 @@ final class LiveTaskTermination {
 
     private static boolean forceStopPackage(String packageName, int userId) {
         if (packageName == null || packageName.isEmpty()
-                || TaskTerminationPolicy.WORKBENCH_PACKAGE.equals(packageName)
+                || WorkbenchIdentity.isWorkbench(packageName)
                 || userId < 0) {
             return false;
         }

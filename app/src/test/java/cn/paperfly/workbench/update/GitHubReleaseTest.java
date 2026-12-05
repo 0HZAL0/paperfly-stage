@@ -8,9 +8,9 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 public class GitHubReleaseTest {
-    private static final String VERSION = "1.10.2";
-    private static final String NAME = "OpenWorkbench-" + VERSION + "-public-debug.apk";
-    private static final String DOWNLOAD = "https://github.com/businiaoyo/paperfly-stage/releases/download/v" + VERSION + "/" + NAME;
+    private static final String VERSION = "1.10.2-smooth.10";
+    private static final String NAME = "PaperFly-Stage-Smooth-v" + VERSION + ".apk";
+    private static final String DOWNLOAD = "https://github.com/0HZAL0/paperfly-stage/releases/download/v" + VERSION + "/" + NAME;
     private static final String SHA256 = "a".repeat(64);
 
     private JSONObject apk() throws Exception {
@@ -24,7 +24,7 @@ public class GitHubReleaseTest {
     }
 
     private UpdateRelease parse(JSONObject value) throws Exception {
-        return GitHubRelease.parse(value.toString(), "1.9.9");
+        return GitHubRelease.parse(value.toString(), "1.10.2-smooth.9");
     }
 
     @Test public void findsStableApkAndRequiresHigherInstalledVersionCode() throws Exception {
@@ -37,15 +37,17 @@ public class GitHubReleaseTest {
         assertTrue(selected.matchesArchive(VERSION, 205, 204));
         assertFalse(selected.matchesArchive(VERSION, 204, 204));
         assertFalse(selected.matchesArchive(VERSION, 203, 204));
-        assertFalse(selected.matchesArchive("1.10.3", 205, 204));
+        assertFalse(selected.matchesArchive("1.10.2-smooth.11", 205, 204));
     }
 
     @Test public void skipsSameOlderDraftAndPrereleaseMetadata() throws Exception {
         assertNull(GitHubRelease.parse(release().toString(), VERSION));
-        assertNull(GitHubRelease.parse(release().toString(), "2.0.0"));
+        assertNull(GitHubRelease.parse(release().toString(), "1.10.2-smooth.11"));
+        assertNull(GitHubRelease.parse(release().toString(), "2.0.0-smooth.1"));
         assertNull(parse(release().put("draft", true)));
         assertNull(parse(release().put("prerelease", true)));
         assertThrows(Exception.class, () -> parse(release().put("tag_name", "v1.10.3-rc.1")));
+        assertThrows(Exception.class, () -> parse(release().put("tag_name", "v1.10.3")));
     }
 
     @Test public void rejectsMissingDuplicateOrUnverifiedApk() throws Exception {
@@ -54,7 +56,7 @@ public class GitHubReleaseTest {
         for (Object[] item : new Object[][]{
                 {"name", "other.apk"}, {"state", "new"}, {"size", UpdateRelease.MAX_APK_BYTES + 1},
                 {"digest", "sha256:abc"}, {"digest", JSONObject.NULL},
-                {"browser_download_url", DOWNLOAD.replace("/businiaoyo/", "/another-owner/")},
+                {"browser_download_url", DOWNLOAD.replace("/0HZAL0/", "/businiaoyo/")},
                 {"browser_download_url", DOWNLOAD.replace("https:", "http:")},
                 {"browser_download_url", DOWNLOAD + "?extra=1"}
         }) {

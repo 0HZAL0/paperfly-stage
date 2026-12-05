@@ -48,7 +48,9 @@ if main_activity is None or 'android.intent.category.LAUNCHER' not in main_activ
 if 'android:name=".LauncherActivity"' in manifest:
     errors.append('AndroidManifest.xml: remove the noHistory launcher trampoline')
 stage_activity = re.search(r'<activity\s+android:name="\.StageActivity"[^>]*', manifest)
-if stage_activity is None or 'android:launchMode="singleTask"' not in stage_activity.group(0) or 'android:taskAffinity=".stage"' not in stage_activity.group(0):
+if (stage_activity is None
+        or 'android:launchMode="singleTask"' not in stage_activity.group(0)
+        or 'android:taskAffinity="${applicationId}.stage"' not in stage_activity.group(0)):
     errors.append('AndroidManifest.xml: StageActivity must stay in its own singleTask affinity for warm recovery')
 
 if errors:

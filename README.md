@@ -4,6 +4,8 @@
 
 原项目由 **businiaoyo** 维护。多窗口工作台、分屏、自由窗口和应用组合都来自上游。原版功能说明和发布记录见 [原项目](https://github.com/businiaoyo/paperfly-stage)。
 
+**[下载流畅版 APK](https://github.com/0HZAL0/paperfly-stage/releases/download/v1.2.4-smooth.1/PaperFly-Stage-Smooth-v1.2.4-smooth.1.apk)** · [查看 GitHub Releases](https://github.com/0HZAL0/paperfly-stage/releases/latest)
+
 ## 这个版本的改动
 
 | 场景 | 优化 |
@@ -17,9 +19,9 @@
 
 ## 安装与激活
 
-本仓库提供优化版源码，可以按下方步骤构建 APK。支持 **Android 11 及以上**，可通过应用内的无线激活、USB ADB 或 Shizuku 连接工作台服务。配对步骤和各厂商的调试开关说明见上游指南，也可以使用仓库中的 USB 脚本。[上游使用指南](https://github.com/businiaoyo/paperfly-stage#3-步快速上手) · [macOS USB 激活脚本](scripts/activate-usb.command)
+下载并安装 APK 后，在桌面打开「纸飞工作台·流畅版」。支持 **Android 11 及以上**，可通过应用内的无线激活、USB ADB 或 Shizuku 连接工作台服务。配对步骤和各厂商的调试开关说明见上游指南，也可以使用仓库中的 USB 脚本。[上游使用指南](https://github.com/businiaoyo/paperfly-stage#3-步快速上手) · [macOS USB 激活脚本](scripts/activate-usb.command)
 
-从源码构建沿用上游包名 `cn.paperfly.workbench`。覆盖安装需要与已安装版本使用相同的签名。
+流畅版使用独立包名 `cn.paperfly.workbench.smooth`，可与原版同时安装。两版各自保存工作台配置，并分别激活。
 
 ## 从源码构建
 

@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 final class Activation {
-    static final String COMMAND = "adb shell 'APK=$(pm path cn.paperfly.workbench | cut -d: -f2 | head -n 1); "
+    static final String COMMAND = "adb shell 'APK=$(pm path " + BuildConfig.APPLICATION_ID + " | cut -d: -f2 | head -n 1); "
             + "if [ -n \"$APK\" ] && SCRIPT=$(unzip -p \"$APK\" assets/activate.sh) && [ -n \"$SCRIPT\" ]; "
             + "then printf \"%s\\n\" \"$SCRIPT\" | sh; else exit 1; fi'";
     private Activation() {}
@@ -40,7 +40,7 @@ final class Activation {
         // Never execute the USB script or follow files in the shell-owned temporary directory as root.
         return "PATH=/system/bin; export PATH\n"
                 + "[ \"$(id -u)\" = 0 ] || exit 41\n"
-                + "APK=$(pm path --user 0 cn.paperfly.workbench | sed -n 's/^package://p' | head -n 1)\n"
+                + "APK=$(pm path --user 0 " + BuildConfig.APPLICATION_ID + " | sed -n 's/^package://p' | head -n 1)\n"
                 + "[ -r \"$APK\" ] && [ -x /system/bin/app_process ] && [ -x /system/bin/nohup ] || exit 42\n"
                 + "CLASSPATH=\"$APK\" /system/bin/nohup /system/bin/app_process /system/bin"
                 + " cn.paperfly.workbench.StandaloneServer " + request + " >/dev/null 2>&1 </dev/null &\n";

@@ -4,11 +4,11 @@ android {
     namespace 'cn.paperfly.workbench'
     compileSdk 34
     defaultConfig {
-        applicationId 'cn.paperfly.workbench'
+        applicationId 'cn.paperfly.workbench.smooth'
         minSdk 30
         targetSdk 34
-        versionCode 119
-        versionName '1.2.4'
+        versionCode 120
+        versionName '1.2.4-smooth.1'
         buildConfigField 'String', 'UPDATE_ORIGIN', '""'
     }
     buildFeatures { aidl true; buildConfig true }

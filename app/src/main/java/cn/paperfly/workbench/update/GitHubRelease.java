@@ -8,11 +8,11 @@ import org.json.JSONObject;
 
 /** Stable Android releases published by the project's public GitHub repository. */
 final class GitHubRelease {
-    private static final String REPOSITORY = "businiaoyo/paperfly-stage";
+    private static final String REPOSITORY = "0HZAL0/paperfly-stage";
     static final String PAGE = "https://github.com/" + REPOSITORY + "/releases/latest";
     static final URI LATEST = URI.create("https://api.github.com/repos/" + REPOSITORY + "/releases/latest");
     private static final Pattern VERSION =
-            Pattern.compile("(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})");
+            Pattern.compile("(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})-smooth\\.([1-9][0-9]{0,8})");
 
     private GitHubRelease() {}
 
@@ -27,7 +27,7 @@ final class GitHubRelease {
         if (compare(published, installed) <= 0) return null;
 
         String version = published.group();
-        String filename = "OpenWorkbench-" + version + "-public-debug.apk";
+        String filename = "PaperFly-Stage-Smooth-v" + version + ".apk";
         URI url = URI.create("https://github.com/" + REPOSITORY + "/releases/download/" + tag + "/" + filename);
         JSONArray assets = release.getJSONArray("assets");
         JSONObject apk = null;
@@ -63,7 +63,7 @@ final class GitHubRelease {
     }
 
     private static int compare(Matcher first, Matcher second) {
-        for (int i = 1; i <= 3; i++) {
+        for (int i = 1; i <= first.groupCount(); i++) {
             int result = Integer.compare(Integer.parseInt(first.group(i)), Integer.parseInt(second.group(i)));
             if (result != 0) return result;
         }

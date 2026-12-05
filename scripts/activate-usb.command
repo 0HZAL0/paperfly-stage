@@ -8,6 +8,8 @@ finish() {
 }
 trap finish EXIT
 
+app_id=cn.paperfly.workbench.smooth
+helper_log=/data/local/tmp/paperfly-smooth-server.log
 adb_bin="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb"
 if [ ! -x "$adb_bin" ]; then adb_bin=$(command -v adb || true); fi
 if [ -z "$adb_bin" ] || [ ! -x "$adb_bin" ]; then
@@ -27,7 +29,7 @@ elif [ "$count" -gt 1 ]; then
   # Select only when exactly one connected device has this application installed.
   candidates=()
   while IFS= read -r candidate; do
-    if "$adb_bin" -s "$candidate" shell pm path cn.paperfly.workbench </dev/null 2>/dev/null | awk '/^package:/ { ok=1 } END { exit !ok }'; then
+    if "$adb_bin" -s "$candidate" shell pm path "$app_id" </dev/null 2>/dev/null | awk '/^package:/ { ok=1 } END { exit !ok }'; then
       candidates+=("$candidate")
     fi
   done < <(printf '%s\n' "$devices" | awk '$2 == "device" { print $1 }')
@@ -42,28 +44,29 @@ else
 fi
 adb_device() { "$adb_bin" -s "$serial" "$@"; }
 
-echo "正在激活设备 $serial 上的开放工作台…"
-adb_device shell am start -n cn.paperfly.workbench/.MainActivity >/dev/null
+echo "正在激活设备 $serial 上的纸飞工作台·流畅版…"
+adb_device shell am start -n "$app_id/cn.paperfly.workbench.MainActivity" >/dev/null
 sleep 1
-adb_device shell -T sh <<'WORKBENCH_USB'
-APK=$(pm path cn.paperfly.workbench | sed -n 's/^package://p' | head -n 1)
+adb_device shell -T sh -s "$app_id" <<'WORKBENCH_USB'
+app_id=$1
+APK=$(pm path "$app_id" | sed -n 's/^package://p' | head -n 1)
 [ -n "$APK" ] || { echo 'OpenWorkbench is not installed'; exit 1; }
 if SCRIPT=$(unzip -p "$APK" assets/activate.sh 2>/dev/null) && [ -n "$SCRIPT" ]; then
   printf '%s\n' "$SCRIPT" | sh
 else
   # Releases before the script was bundled in the APK.
-  sh /sdcard/Android/data/cn.paperfly.workbench/files/activate.sh
+  sh "/sdcard/Android/data/$app_id/files/activate.sh"
 fi
 WORKBENCH_USB
 for attempt in {1..15}; do
-  if adb_device shell cat /data/local/tmp/paperfly-workbench-server.log 2>/dev/null |
+  if adb_device shell cat "$helper_log" 2>/dev/null |
       awk '/Attached to app process|Another workbench helper is already attached/ { ok=1 } END { exit !ok }'; then
-    echo '已激活。平板显示“已激活”后，可以拔线，只使用开放工作台。'
+    echo '已激活。平板显示“已激活”后，可以拔线使用流畅版。'
     echo '设备重启或更新 APK 后，再连接 USB 运行本文件即可。'
     exit 0
   fi
   sleep 1
 done
-adb_device shell cat /data/local/tmp/paperfly-workbench-server.log
+adb_device shell cat "$helper_log"
 echo '尚未确认与 App 连接，请保持平板解锁，重新运行本文件。'
 exit 1

@@ -34,7 +34,7 @@ final class RecentTaskAccess {
     private boolean eligible(ActivityManager.RecentTaskInfo task,int userId)throws Exception{
         return number(task,"userId")==userId&&number(task,"displayId")==0&&task.numActivities>0&&task.baseActivity!=null
                 &&task.baseIntent!=null&&!task.baseIntent.hasCategory(Intent.CATEGORY_HOME)
-                &&!task.baseActivity.getPackageName().equals("cn.paperfly.workbench")
+                &&!WorkbenchIdentity.isWorkbench(task.baseActivity.getPackageName())
                 &&!task.baseActivity.getPackageName().equals("com.android.systemui");
     }
     Bundle applications(){

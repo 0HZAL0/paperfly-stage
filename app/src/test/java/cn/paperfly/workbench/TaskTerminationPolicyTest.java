@@ -51,14 +51,15 @@ public class TaskTerminationPolicyTest {
     }
 
     @Test
-    public void neverForceStopsWorkbenchItself() {
-        assertFalse(TaskTerminationPolicy.canForceStop(
-                TaskTerminationPolicy.WORKBENCH_PACKAGE, 0, Collections.emptyList()));
-        TaskTerminationPolicy.Plan plan = TaskTerminationPolicy.plan(
-                10, TaskTerminationPolicy.WORKBENCH_PACKAGE, 0, 11,
-                Collections.emptyList(), Collections.emptyList(), Collections.emptyList());
-        assertFalse(plan.forceStop);
-        assertTrue(plan.taskIdsToRemove.isEmpty());
+    public void neverForceStopsEitherWorkbenchInstallation() {
+        for (String packageName : Arrays.asList(WorkbenchIdentity.UPSTREAM_PACKAGE, BuildConfig.APPLICATION_ID)) {
+            assertFalse(TaskTerminationPolicy.canForceStop(packageName, 0, Collections.emptyList()));
+            TaskTerminationPolicy.Plan plan = TaskTerminationPolicy.plan(
+                    10, packageName, 0, 11,
+                    Collections.emptyList(), Collections.emptyList(), Collections.emptyList());
+            assertFalse(plan.forceStop);
+            assertTrue(plan.taskIdsToRemove.isEmpty());
+        }
     }
 
     @Test

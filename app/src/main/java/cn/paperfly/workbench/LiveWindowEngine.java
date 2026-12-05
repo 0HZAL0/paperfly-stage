@@ -100,7 +100,7 @@ final class LiveWindowEngine {
             cn.paperfly.workbench.model.AppTarget target=new cn.paperfly.workbench.model.AppTarget(windowId,value,targetUser);
             boolean additional=target.additionalInstance();
             ComponentName component = ComponentName.unflattenFromString(value);
-            if (component == null || component.getPackageName().equals("cn.paperfly.workbench"))
+            if (component == null || WorkbenchIdentity.isWorkbench(component.getPackageName()))
                 throw new IllegalArgumentException("应用无效");
             ActivityInfo info = targetUser==ownerUser?AppLaunchEntries.find(context.getPackageManager(),component):cloneApps.find(component,targetUser);
             if (info == null) throw new SecurityException("此应用入口不可用");
@@ -287,7 +287,8 @@ final class LiveWindowEngine {
     private boolean isVisibleHost(LiveTaskCompat.Root root, int taskId) {
         return root.id == taskId && root.displayId == 0 && root.userId == ownerUser && root.visible
                 && root.topActivity != null
-                && "cn.paperfly.workbench.StageActivity".equals(root.topActivity.getClassName());
+                && BuildConfig.APPLICATION_ID.equals(root.topActivity.getPackageName())
+                && StageActivity.class.getName().equals(root.topActivity.getClassName());
     }
 
     private static WorkbenchService.CommandResult launchOnDisplay(ComponentName launcher, int user,
@@ -322,7 +323,7 @@ final class LiveWindowEngine {
         }
         WorkbenchService.runWithTimeout(5,
                 "/system/bin/am", "start", "--user", Integer.toString(ownerUser),
-                "--display", "0", "-n", "cn.paperfly.workbench/.MainActivity");
+                "--display", "0", "-n", BuildConfig.APPLICATION_ID + "/" + MainActivity.class.getName());
     }
 
     private String consumeUnlockedAppLockWindowId() {

@@ -565,7 +565,7 @@ public final class StageActivity extends Activity {
     }
     private AppWindow addTarget(AppTarget target,boolean manualLaunch,boolean deferLayout){
         String component=target.component;
-        ComponentName name=ComponentName.unflattenFromString(component);if(name==null||name.getPackageName().equals(getPackageName()))return null;
+        ComponentName name=ComponentName.unflattenFromString(component);if(name==null||WorkbenchIdentity.isWorkbench(name.getPackageName()))return null;
         for(AppWindow w:windows)if(w.windowId.equals(target.id)){select(w);return null;}
         PackageManager packages=getPackageManager();
         ActivityInfo info=AppLaunchEntries.find(packages,name);
@@ -3469,7 +3469,7 @@ public final class StageActivity extends Activity {
         dockRecents.load(apps->{
             if(ending)return;
             recentDockApps.clear();
-            for(String app:apps)if(!new AppTarget(app).packageName.equals(getPackageName()))recentDockApps.add(app);
+            for(String app:apps)if(!WorkbenchIdentity.isWorkbench(new AppTarget(app).packageName))recentDockApps.add(app);
             refreshDock();
             if(activeDialog instanceof AppPanel)((AppPanel)activeDialog).refreshRecents();
         },message->{});

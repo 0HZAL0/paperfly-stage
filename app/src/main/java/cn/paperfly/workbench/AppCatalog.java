@@ -90,7 +90,6 @@ final class AppCatalog {
         return instance;
     }
 
-    private final String ownPackage;
     private final Resources resources;
     private final PackageManager packages;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -111,7 +110,6 @@ final class AppCatalog {
     private Transliterator latin;
 
     private AppCatalog(Context context) {
-        ownPackage = context.getPackageName();
         resources = context.getResources();
         packages = context.getPackageManager();
         // Both observers live for the process so editors outside Stage share the same cache.
@@ -176,7 +174,7 @@ final class AppCatalog {
             for (ResolveInfo result : packages.queryIntentActivities(launchers, 0)) {
                 if (version != generation) return;
                 ActivityInfo activity = result.activityInfo;
-                if (!AppLaunchEntries.isPublicEntry(activity) || ownPackage.equals(activity.packageName)) continue;
+                if (!AppLaunchEntries.isPublicEntry(activity) || WorkbenchIdentity.isWorkbench(activity.packageName)) continue;
                 String component = AppLaunchEntries.component(activity).flattenToString();
                 String name = activity.packageName;
                 try {
@@ -235,7 +233,7 @@ final class AppCatalog {
                 if (version != generation) return;
                 ComponentName name = ComponentName.unflattenFromString(components.get(i));
                 int userId = users.get(i);
-                if (name == null || userId <= 0 || ownPackage.equals(name.getPackageName())) continue;
+                if (name == null || userId <= 0 || WorkbenchIdentity.isWorkbench(name.getPackageName())) continue;
                 String label = labels.get(i), profile = profiles.get(i);
                 appendDistinct(entries, seen, new Entry(label + " · " + profile,
                         name.flattenToString(), name.getPackageName(), label, userId));
