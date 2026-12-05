@@ -1,0 +1,117 @@
+name: 打包并发布流畅版
+
+on:
+  push:
+    tags:
+      - 'v*-smooth.*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: paperfly-smooth-release
+  queue: max
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    if: ${{ github.repository == '0HZAL0/paperfly-stage' && !github.event.deleted }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: 解析版本标签
+        run: |
+          tag_pattern='^v(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)-smooth\.([1-9][0-9]{0,2})$'
+          if [[ ! "$GITHUB_REF_NAME" =~ $tag_pattern ]]; then
+            echo '流畅版标签应使用 v主版本.次版本.补丁版本-smooth.序号，例如 v1.2.4-smooth.2。' >&2
+            exit 1
+          fi
+          version_code=$((BASH_REMATCH[1] * 10000000 + BASH_REMATCH[2] * 100000 + BASH_REMATCH[3] * 1000 + BASH_REMATCH[4]))
+          if (( version_code < 10204002 || version_code >= 2100000000 )); then
+            echo '版本必须从 v1.2.4-smooth.2 起，并且对应有效的 Android 版本号。' >&2
+            exit 1
+          fi
+          {
+            printf 'VERSION_NAME=%s\n' "${GITHUB_REF_NAME#v}"
+            printf 'VERSION_CODE=%s\n' "$version_code"
+            printf 'APK_NAME=PaperFly-Stage-Smooth-%s.apk\n' "$GITHUB_REF_NAME"
+          } >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 测试、签名并检查 APK
+        env:
+          PAPERFLY_SIGNING_KEYSTORE_B64: ${{ secrets.PAPERFLY_SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [[ -z "$PAPERFLY_SIGNING_KEYSTORE_B64" ]]; then
+            echo '缺少 PAPERFLY_SIGNING_KEYSTORE_B64，无法使用原签名打包。' >&2
+            exit 1
+          fi
+          umask 077
+          keystore=$(mktemp "$RUNNER_TEMP/paperfly-keystore.XXXXXXXX")
+          trap 'rm -f -- "$keystore"' EXIT
+          printf '%s' "$PAPERFLY_SIGNING_KEYSTORE_B64" | base64 --decode > "$keystore"
+          unset PAPERFLY_SIGNING_KEYSTORE_B64
+          export PAPERFLY_SIGNING_KEYSTORE="$keystore"
+
+          python3 scripts/check-architecture.py
+          ./gradlew --no-daemon "-PpaperflyVersionName=$VERSION_NAME" "-PpaperflyVersionCode=$VERSION_CODE" \
+            :app:testDebugUnitTest :wireless-adb:testDebugUnitTest :app:lintDebug :app:assembleDebug
+
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          build_tools="$ANDROID_HOME/build-tools/34.0.0"
+          "$build_tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/paperfly-apk-metadata.txt"
+          grep -F "package: name='cn.paperfly.workbench.smooth' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'" \
+            "$RUNNER_TEMP/paperfly-apk-metadata.txt"
+          certificate=$("$build_tools/apksigner" verify --print-certs "$apk" |
+            awk -F ': ' '/^Signer #[0-9]+ certificate SHA-256 digest:/ { print $2 }')
+          if [[ "$certificate" != c646383be22d6bc7d9adfe29279b249307dd3a207d946d8e9e19b22733c7adc0 ]]; then
+            echo 'APK 签名与已发布的流畅版不一致，已阻止发布。' >&2
+            exit 1
+          fi
+          cp -- "$apk" "$RUNNER_TEMP/$APK_NAME"
+
+      - name: 发布到 GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$GITHUB_REF_NAME
+          title="纸飞工作台 · 流畅版 $tag"
+          apk="$RUNNER_TEMP/$APK_NAME"
+          existing=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft,name 2>/dev/null) || existing=''
+          if [[ -n "$existing" ]]; then
+            if [[ "$(jq -r .isDraft <<< "$existing")" == false ]]; then
+              echo "$tag 已经发布。"
+              exit 0
+            fi
+            if [[ "$(jq -r .name <<< "$existing")" != "$title" ]]; then
+              echo '发现同名标签的其他草稿，无法继续发布。' >&2
+              exit 1
+            fi
+          fi
+
+          digest=$(sha256sum "$apk" | awk '{print $1}')
+          notes="$RUNNER_TEMP/paperfly-release-notes.md"
+          printf '安装后显示为「纸飞工作台·流畅版」，支持 Android 11 及以上。沿用流畅版签名，可覆盖升级，并可与原版同时安装。\n\nAPK SHA-256  **%s**\n' "$digest" > "$notes"
+          if [[ -z "$existing" ]]; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$title" --notes-file "$notes"
+          fi
+
+          latest_tag=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
+            --limit 100 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
+          latest=true
+          if [[ -n "$latest_tag" && "$(printf '%s\n' "$latest_tag" "$tag" | sort -V | tail -n 1)" != "$tag" ]]; then
+            latest=false
+          fi
+          gh release upload "$tag" "$apk" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest="$latest" --notes-file "$notes"

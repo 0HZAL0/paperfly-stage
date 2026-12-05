@@ -4,7 +4,7 @@
 
 原项目由 **businiaoyo** 维护。多窗口工作台、分屏、自由窗口和应用组合都来自上游。原版功能说明和发布记录见 [原项目](https://github.com/businiaoyo/paperfly-stage)。
 
-**[下载流畅版 APK](https://github.com/0HZAL0/paperfly-stage/releases/download/v1.2.4-smooth.1/PaperFly-Stage-Smooth-v1.2.4-smooth.1.apk)** · [查看 GitHub Releases](https://github.com/0HZAL0/paperfly-stage/releases/latest)
+**[下载最新版 APK](https://github.com/0HZAL0/paperfly-stage/releases/latest)** · 在发布页的 Assets 中选择 `PaperFly-Stage-Smooth-*.apk`。
 
 ## 这个版本的改动
 
@@ -43,3 +43,7 @@ python3 scripts/check-architecture.py
 ```
 
 第三方无线 ADB 模块的来源和许可见 [libadb-android-bc 说明](third_party/libadb-android-bc/UPSTREAM.md)。
+
+## 发布新版本
+
+将发布提交推送到 Fork 后，创建并推送形如 `v1.2.4-smooth.2` 的标签。GitHub Actions 会按标签生成版本号，使用仓库的 `PAPERFLY_SIGNING_KEYSTORE_B64` 签名并发布 APK。已发布的流畅版可通过安装新版 APK 覆盖升级。[自动发布工作流](.github/workflows/smooth-release.yml)

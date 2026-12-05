@@ -1,5 +1,9 @@
 plugins { id 'com.android.application' }
 
+def paperflyVersionName = providers.gradleProperty('paperflyVersionName').orElse('1.2.4-smooth.1')
+def paperflyVersionCode = providers.gradleProperty('paperflyVersionCode').orElse('120')
+def paperflySigningKeystore = providers.environmentVariable('PAPERFLY_SIGNING_KEYSTORE')
+
 android {
     namespace 'cn.paperfly.workbench'
     compileSdk 34
@@ -7,14 +11,23 @@ android {
         applicationId 'cn.paperfly.workbench.smooth'
         minSdk 30
         targetSdk 34
-        versionCode 120
-        versionName '1.2.4-smooth.1'
+        versionCode paperflyVersionCode.get().toInteger()
+        versionName paperflyVersionName.get()
         buildConfigField 'String', 'UPDATE_ORIGIN', '""'
     }
     buildFeatures { aidl true; buildConfig true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+    signingConfigs {
+        debug {
+            if (paperflySigningKeystore.isPresent()) {
+                def signingStore = file(paperflySigningKeystore.get())
+                if (!signingStore.isFile()) throw new GradleException('PaperFly signing keystore is missing')
+                storeFile signingStore
+            }
+        }
     }
     buildTypes {
         release { minifyEnabled false }
