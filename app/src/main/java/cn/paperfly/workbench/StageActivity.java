@@ -71,7 +71,7 @@ public final class StageActivity extends Activity {
     private static final long LEGACY_FULLSCREEN_SETTLE_MS=240;
     private static final long LEGACY_FULLSCREEN_REVERSE_SETTLE_MS=720;
     private static final long LEGACY_FULLSCREEN_PREVIEW_GRACE_MS=360;
-    private static final long PRIMARY_SWITCH_MASK_LIMIT_MS=350;
+    private static final long PRIMARY_SWITCH_RETRY_MS=2500;
     private static final long PRIMARY_SWITCH_FADE_MS=90;
     private static final long MANUAL_LAUNCH_RAIL_LIMIT_MS=1000;
     private static java.lang.ref.WeakReference<StageActivity> active=new java.lang.ref.WeakReference<>(null);
@@ -638,7 +638,7 @@ public final class StageActivity extends Activity {
         CanvasUpdate fullscreenPreviewUpdate;
         long fullscreenPreviewAfter;
         RailFramePreview railPreview;
-        long railPreviewAfter;
+        long railPreviewAfter,railResumeAfter;
         boolean railPreviewHeldForResize;
         final CanvasCommitQueue canvasCommits=new CanvasCommitQueue();
         final RailActivityPolicy.FrameGate pauseFrameGate=new RailActivityPolicy.FrameGate();
@@ -1184,7 +1184,10 @@ public final class StageActivity extends Activity {
                 if(ending)return;
                 // A successful resume or a rolled-back pause can start producing real frames again.
                 boolean mayBeLive=request.active()?success:!success;
-                if(mayBeLive)for(AppWindow w:members)if(!w.removed)w.awaitRailFrame(requestedAt);
+                if(mayBeLive)for(AppWindow w:members)if(!w.removed){
+                    if(request.active())w.railResumeAfter=requestedAt;
+                    w.awaitRailFrame(requestedAt);
+                }
                 if(completion.refreshVisuals())updateRailPausedVisuals();
                 if(current&&success){if(resumed!=null)resumed.run();}
                 else if(current){railActivityFailed=true;notice(request.active()?"恢复侧栏失败，请重试":"暂停侧栏失败，已保留当前画面");if(cancelled!=null)cancelled.run();}
@@ -1206,7 +1209,8 @@ public final class StageActivity extends Activity {
     private void select(AppWindow w){select(w,null);}
     private void select(AppWindow w,Runnable after){
         if(ending||w.removed||w.closing)return;
-        if(primarySwitch!=null&&primarySwitch.target==w&&primarySwitch.mask.getParent()!=null)return;
+        if(primarySwitch!=null&&primarySwitch.target==w)return;
+        AppWindow previous=primarySwitchCoversInput()?primarySwitch.previous:inputTarget();
         clearPrimarySwitch(primarySwitch);
         if(stageSurfaceBlocksInput(w)){
             if(stageSurfaceResumePending){deferredStageSelection=w;deferredStageSelectionAfter=after;}
@@ -1216,15 +1220,15 @@ public final class StageActivity extends Activity {
         if(parallelMode()){requestParallelSelection(w,focusedParallelCardId());return;}
         if(!railActivity.effectiveKeepActive()&&!paused&&!stopped&&!resizing&&!trackingRail&&!dockDragging
                 &&!fullscreenMotion.active()&&w.ready&&!slots.primaryCard(w.id)&&scene.getWidth()>0){
-            PrimarySwitch switching=new PrimarySwitch(w);
+            PrimarySwitch switching=new PrimarySwitch(w,previous);
             primarySwitch=switching;
+            main.postDelayed(switching.retry,PRIMARY_SWITCH_RETRY_MS);
             resumeRailCard(w,()->{
                 if(primarySwitch!=switching||parallelMode()||railActivity.effectiveKeepActive())return;
                 selectNow(w,after);
                 if(primarySwitch!=switching)return;
                 switching.committed=true;
-                if(switching.mask.getParent()==null)clearPrimarySwitch(switching);
-                else schedulePrimarySwitchReveal(switching);
+                schedulePrimarySwitchReveal(switching);
             },()->clearPrimarySwitch(switching));
             return;
         }
@@ -1232,21 +1236,29 @@ public final class StageActivity extends Activity {
     }
 
     private final class PrimarySwitch {
-        final AppWindow target;
+        final AppWindow target,previous;
         final FrameLayout mask=new FrameLayout(StageActivity.this);
         final List<AppWindow> members;
         final int[] framesBeforeResume;
         final SurfaceTexture[] surfacesBeforeResume;
-        final Runnable expire;
+        final SurfaceTexture[] sampledSurfaces;
+        final long[] sampledTimestamps;
+        final boolean[] sampledContent;
+        final Runnable retry=()->retryPrimarySwitch(this);
+        final long startedAt=SystemClock.uptimeMillis();
+        Bitmap sample;
         boolean committed,revealPosted,revealing;
 
         // StageLayout gives an absolute left edge, including when the device locale is RTL.
         @android.annotation.SuppressLint("RtlHardcoded")
-        PrimarySwitch(AppWindow target){
-            this.target=target;
+        PrimarySwitch(AppWindow target,AppWindow previous){
+            this.target=target;this.previous=previous;
             members=cardMembers(target);
             framesBeforeResume=new int[members.size()];
             surfacesBeforeResume=new SurfaceTexture[members.size()];
+            sampledSurfaces=new SurfaceTexture[members.size()];
+            sampledTimestamps=new long[members.size()];
+            sampledContent=new boolean[members.size()];
             for(int i=0;i<members.size();i++){
                 AppWindow member=members.get(i);
                 framesBeforeResume[i]=railActivity.inactive(member.display)?member.frames:-1;
@@ -1270,12 +1282,6 @@ public final class StageActivity extends Activity {
             params.topMargin=Math.round(pane.top);
             mask.setTranslationZ(dp(46));
             scene.addView(mask,params);
-            expire=()->{
-                if(primarySwitch!=this||revealing)return;
-                scene.removeView(mask);
-                if(committed)clearPrimarySwitch(this);
-            };
-            main.postDelayed(expire,PRIMARY_SWITCH_MASK_LIMIT_MS);
         }
 
         boolean framesReady(){
@@ -1284,7 +1290,32 @@ public final class StageActivity extends Activity {
                 if(!member.ready||member.activeSurface==null||member.frames==0||member.inputResize!=null
                         ||member.requestedCanvas!=null||member.fullscreenPreview!=null)return false;
                 if(member.activeSurface==surfacesBeforeResume[i]&&member.frames<=framesBeforeResume[i])return false;
+                if(framesBeforeResume[i]>=0&&member.activeSurface.getTimestamp()<member.railResumeAfter)return false;
                 if(member.railPreviewAfter>0&&member.activeSurface.getTimestamp()<member.railPreviewAfter)return false;
+            }
+            return true;
+        }
+
+        boolean hasLiveContent(){
+            if(sample==null)sample=Bitmap.createBitmap(24,24,Bitmap.Config.ARGB_8888);
+            for(int i=0;i<members.size();i++){
+                AppWindow member=members.get(i);
+                SurfaceTexture surface=member.activeSurface;
+                long timestamp=surface.getTimestamp();
+                if(sampledSurfaces[i]!=surface||sampledTimestamps[i]!=timestamp){
+                    sampledSurfaces[i]=surface;
+                    sampledTimestamps[i]=timestamp;
+                    sampledContent[i]=false;
+                    int width=member.texture.getWidth(),height=member.texture.getHeight();
+                    if(width<=0||height<=0||!member.texture.isAvailable())return false;
+                    sample.eraseColor(Color.TRANSPARENT);
+                    // Probe the live texture only. This bitmap is never attached to the scene.
+                    try{member.texture.getBitmap(sample);}catch(IllegalStateException unavailable){return false;}
+                    int right=Math.max(1,sample.getWidth()*Math.min(width,member.canvasWidth)/width);
+                    int bottom=Math.max(1,sample.getHeight()*Math.min(height,member.canvasHeight)/height);
+                    sampledContent[i]=RailFramePreview.hasReadablePixels(right,bottom,sample::getPixel);
+                }
+                if(!sampledContent[i])return false;
             }
             return true;
         }
@@ -1299,24 +1330,49 @@ public final class StageActivity extends Activity {
     }
 
     private void schedulePrimarySwitchReveal(PrimarySwitch switching){
-        if(switching.revealing||switching.revealPosted||!switching.committed||resizing||!switching.framesReady())return;
+        if(primarySwitch!=switching||switching.revealing||switching.revealPosted||!switching.committed
+                ||resizing||!switching.framesReady())return;
         switching.revealPosted=true;
         // A TextureView can report a frame while its parent is drawing.
         main.post(()->{
-            switching.revealPosted=false;
-            if(primarySwitch!=switching||!slots.primaryCard(switching.target.id)
-                    ||resizing||!switching.framesReady())return;
-            switching.revealing=true;
-            main.removeCallbacks(switching.expire);
-            switching.mask.animate().alpha(0f).setDuration(PRIMARY_SWITCH_FADE_MS)
-                    .withEndAction(()->clearPrimarySwitch(switching)).start();
+            if(primarySwitch!=switching)return;
+            scene.getViewTreeObserver().registerFrameCommitCallback(()->revealPrimarySwitch(switching));
+            scene.invalidate();
         });
+    }
+
+    private void revealPrimarySwitch(PrimarySwitch switching){
+        if(primarySwitch!=switching)return;
+        if(!slots.primaryCard(switching.target.id)||resizing||!switching.framesReady()||!switching.hasLiveContent()){
+            switching.revealPosted=false;
+            return;
+        }
+        switching.revealing=true;
+        main.removeCallbacks(switching.retry);
+        android.util.Log.i("WorkbenchSwitch","REVEAL id="+switching.target.id+" waitMs="+(SystemClock.uptimeMillis()-switching.startedAt));
+        switching.mask.animate().alpha(0f).setDuration(PRIMARY_SWITCH_FADE_MS)
+                .withEndAction(()->clearPrimarySwitch(switching)).start();
+    }
+
+    private void retryPrimarySwitch(PrimarySwitch switching){
+        if(primarySwitch!=switching||switching.revealing)return;
+        AppWindow previous=switching.previous;
+        android.util.Log.w("WorkbenchSwitch","FRAME_WAIT id="+switching.target.id+" committed="+switching.committed);
+        if(!switching.committed)clearPrimarySwitch(switching);
+        else if(previous!=null&&!previous.removed&&!previous.closing&&previous.ready&&previous.frames>0
+                &&previous.requestedCanvas==null&&previous.inputResize==null&&!railNeedsResume(previous)){
+            // Keep covering the pane until the previously visible application is back in place.
+            selectNow(previous,null);
+            clearPrimarySwitch(switching);
+        }
+        notice("应用画面暂未就绪，请重试切换");
     }
 
     private void clearPrimarySwitch(PrimarySwitch switching){
         if(switching==null||primarySwitch!=switching)return;
         primarySwitch=null;
-        main.removeCallbacks(switching.expire);
+        main.removeCallbacks(switching.retry);
+        if(switching.sample!=null)switching.sample.recycle();
         switching.mask.animate().cancel();
         scene.removeView(switching.mask);
         if(switching.committed&&!ending&&!paused&&!stopped)main.post(this::syncRailActivity);
@@ -1329,7 +1385,7 @@ public final class StageActivity extends Activity {
         if(!w.ready){saveState();arrange(true);refreshDock();pendingSelection=w.id;if(w.failed){retryWindow(w);return;}if(w.load!=null)loads.prioritize(w.load);scheduleLoads();notice("正在打开 "+w.name);syncRailActivity();return;}pendingSelection=-1;
         for(AppWindow other:windows)other.cancelTouch();
         boolean wasPrimary=slots.primaryCard(w.id),selected=slots.select(w.id);
-        boolean masked=primarySwitch!=null&&primarySwitch.target==w&&primarySwitchCoversInput();
+        boolean masked=primarySwitchCoversInput();
         if(selected){
             boolean stale=cardHasStaleCanvas(w.id);
             boolean orientationChanged=!wasPrimary&&stale&&cardHasOrientationMismatch(w.id);
