@@ -75,7 +75,7 @@ final class LiveTaskTermination {
         }
     }
 
-    private static boolean removeTask(int taskId) {
+    static boolean removeTask(int taskId) {
         if (taskId < 0) return false;
         try {
             Object atm = Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null);
