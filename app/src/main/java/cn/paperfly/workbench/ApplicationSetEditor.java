@@ -51,14 +51,14 @@ final class ApplicationSetEditor {
     private String target(int id){for(Map.Entry<String,Integer> entry:ids.entrySet())if(entry.getValue()==id)return entry.getKey();return null;}
     private void name(){
         if(activity.isFinishing()||activity.isDestroyed())return;
-        WorkbenchDialog dialog=new WorkbenchDialog(activity,"保存应用组合","共 "+selection.targets().length+" 个应用，下次点击组合即可全部打开",400);
+        WorkbenchDialog dialog=new WorkbenchDialog(activity,"保存应用组合","共 "+selection.targets().length+" 个应用，下次可从应用组合打开",400);
         EditText input=WorkbenchUi.input(dialog.getContext(),"例如：办公、阅读、学习");input.setContentDescription("应用组合名称");dialog.body.addView(input);
         dialog.action("取消",false,dialog::dismiss);Button save=dialog.action("保存",true,()->{});
         show.accept(dialog);save.setOnClickListener(v->{
             String name=input.getText().toString().trim();if(name.isEmpty()){input.setError("请输入组合名称");return;}
             save.setEnabled(false);
             WorkspacePersistence.get(activity).saveAs(selection.snapshot(),name,definition->{
-                if(activity.isFinishing()||activity.isDestroyed())return;dialog.dismiss();Toast.makeText(activity,"已保存，点击组合即可打开全部应用",Toast.LENGTH_SHORT).show();saved.run();
+                if(activity.isFinishing()||activity.isDestroyed())return;dialog.dismiss();Toast.makeText(activity,"应用组合已保存",Toast.LENGTH_SHORT).show();saved.run();
             },message->{if(activity.isFinishing()||activity.isDestroyed())return;save.setEnabled(true);input.setError(message);});
         });
     }

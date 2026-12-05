@@ -589,6 +589,8 @@ public final class StageActivity extends Activity {
             clearPrimarySwitch(primarySwitch);
         }
         windows.add(w);draft.addInstance(target);slots.add(w.id,target);
+        w.launchDeferred=restoring&&!parallelMode()&&!slots.primaryCard(w.id);
+        if(w.launchDeferred)w.cover.showStatus("点按打开");
         if(promoteOnAdd){
             slots.select(w.id);
             draft.options(draft.snapshot().options.remember(w.component));
@@ -760,12 +762,24 @@ public final class StageActivity extends Activity {
             return super.dispatchTouchEvent(e);
         }
         LoadRequest load;
+        boolean launchDeferred;
         @Override public void onSurfaceTextureAvailable(SurfaceTexture st,int width,int height){
             activeSurface=st;frames=0;
-            st.setDefaultBufferSize(bufferEdge>0?bufferEdge:canvasWidth,bufferEdge>0?bufferEdge:canvasHeight);if(service==null||ending)return;
+            st.setDefaultBufferSize(bufferEdge>0?bufferEdge:canvasWidth,bufferEdge>0?bufferEdge:canvasHeight);
+            enqueueSurfaceLoad();
+        }
+        void startDeferredLoad(){
+            if(!launchDeferred||removed||closing)return;
+            launchDeferred=false;
+            failed=false;
+            cover.showStatus("正在打开");
+            enqueueSurfaceLoad();
+        }
+        private void enqueueSurfaceLoad(){
+            if(launchDeferred||activeSurface==null||service==null||ending)return;
             if(load!=null)loads.cancel(load,android.os.SystemClock.uptimeMillis());
-            load=new LoadRequest(this,st);loads.add(load);
-            boolean immediate=manualLaunch&&!requested&&slots.primary()==id;
+            load=new LoadRequest(this,activeSurface);loads.add(load);
+            boolean immediate=!requested&&(pendingSelection==id||manualLaunch&&slots.primary()==id);
             if(immediate)loads.prioritizeManualLaunch(load,windows.size()==1);
             else if(slots.primary()==id||pendingSelection==id||parallelSelection!=null&&parallelSelection.window()==this)loads.prioritize(load);
             cover.showStatus(immediate?"正在打开":"正在打开 · 轻点优先加载");
@@ -900,7 +914,7 @@ public final class StageActivity extends Activity {
             SurfaceTexture surface=texture.getSurfaceTexture();
             if(surface!=null)surface.setDefaultBufferSize(bufferEdge>0?bufferEdge:canvasWidth,bufferEdge>0?bufferEdge:canvasHeight);
         }
-        @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture st){if(st==activeSurface){if(load!=null)loads.cancel(load,android.os.SystemClock.uptimeMillis());activeSurface=null;postClearFullscreenPreview();android.util.Log.i("WorkbenchScene","SURFACE_DESTROY "+name);cancelTouch();ready=false;frames=0;cover.showStatus("正在接续");}return true;}
+        @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture st){if(st==activeSurface){if(load!=null)loads.cancel(load,android.os.SystemClock.uptimeMillis());activeSurface=null;postClearFullscreenPreview();android.util.Log.i("WorkbenchScene","SURFACE_DESTROY "+name);cancelTouch();ready=false;frames=0;if(!launchDeferred)cover.showStatus("正在接续");}return true;}
         void renewRenderTarget(){
             // Some OEMs leave an off-screen consumer with a stale queue after canvas resize.
             // Replace only its render target, keeping the app task and display alive.
@@ -926,7 +940,11 @@ public final class StageActivity extends Activity {
             AppWindow w=window;
             if(ending||w.removed||w.activeSurface!=texture){loads.failed(this,android.os.SystemClock.uptimeMillis());return;}
             metadataGeneration=w.metadataGeneration;
-            if(!w.available){w.failed=true;w.cover.showStatus("应用暂不可用 · 配置已保留");failParallelSelection(w);loads.failed(this,SystemClock.uptimeMillis());return;}
+            if(!w.available){
+                if(pendingSelection==w.id)pendingSelection=-1;
+                w.failed=true;w.cover.showStatus("应用暂不可用 · 配置已保留");
+                failParallelSelection(w);loads.failed(this,SystemClock.uptimeMillis());return;
+            }
             boolean rebind=w.requested;
             w.failed=false;
             if(!rebind&&w.display<0&&!w.qualityChosen)resizeSurface(w,false,presentation.workspaceFullscreen());
@@ -1383,7 +1401,16 @@ public final class StageActivity extends Activity {
         if(ending||w.removed||w.closing)return;
         keyboard.release(service,session);
         if(draft!=null)draft.options(draft.snapshot().options.remember(w.component));
-        if(!w.ready){saveState();arrange(true);refreshDock();pendingSelection=w.id;if(w.failed){retryWindow(w);return;}if(w.load!=null)loads.prioritize(w.load);scheduleLoads();notice("正在打开 "+w.name);syncRailActivity();return;}pendingSelection=-1;
+        if(!w.ready){
+            boolean deferred=w.launchDeferred;
+            pendingSelection=w.id;
+            startDeferredCard(w);
+            saveState();arrange(true);refreshDock();
+            if(w.failed){retryWindow(w);return;}
+            if(w.load!=null)loads.prioritize(w.load);
+            scheduleLoads(deferred?0:100);notice("正在打开 "+w.name);syncRailActivity();return;
+        }
+        pendingSelection=-1;
         for(AppWindow other:windows)other.cancelTouch();
         boolean wasPrimary=slots.primaryCard(w.id),selected=slots.select(w.id);
         boolean masked=primarySwitchCoversInput();
@@ -1399,6 +1426,10 @@ public final class StageActivity extends Activity {
         }
         focusCurrent();updateTitle();refreshDock();saveState();if(appPanel!=null)appPanel.refresh();
         if(after!=null)after.run();syncRailActivity();
+    }
+    private void startDeferredCard(AppWindow selected){
+        for(AppWindow member:cardMembers(selected))if(member!=selected)member.startDeferredLoad();
+        selected.startDeferredLoad();
     }
     private String focusedParallelCardId(){
         WorkspaceCard card=slots.card(parallelFocus==null?slots.primary():parallelFocus.id);
@@ -1417,6 +1448,7 @@ public final class StageActivity extends Activity {
         parallelSelection=selected;
         resumeRailCard(w,()->{
             if(parallelSelection!=selected)return;
+            startDeferredCard(w);
             if(w.ready){commitParallelSelection(selected);return;}
             if(!drop&&parallelTile(w)>=0){focusParallelWindow(w);applyParallelFrame();focusCurrent();}
             if(w.failed){retryWindow(w);return;}
@@ -1626,6 +1658,7 @@ public final class StageActivity extends Activity {
         ParallelLayout tiles=parallel?parallelLayout(true):null;
         boolean moving=false;
         for(AppWindow w:windows){StageLayout.Bounds to=windowTarget(w,tiles);WorkspaceCard card=slots.card(w.id);
+            if(w.launchDeferred&&(parallel?parallelTile(w)>=0:slots.primaryCard(w.id)))w.startDeferredLoad();
             if(w.width.value==0){w.x.snap(to.left);w.y.snap(to.top+dp(12));w.width.snap(to.width()*.96f);w.height.snap(to.height()*.96f);}
             boolean flatGroup=card.effectiveFreeform();
             float tilt=parallelMode()||slots.primaryCard(w.id)||flatGroup?0:sideTilt();
@@ -2350,7 +2383,7 @@ public final class StageActivity extends Activity {
             public List<AppPanel.Item> selected(){
                 List<AppPanel.Item> result=new ArrayList<>();
                 for(int i=0;i<slots.size();i++)for(AppWindow w:windows)if(slots.slotOf(w.id)==i)
-                    result.add(new AppPanel.Item(w.id,w.component,w.name+(slots.card(w.id).apps.size()>1?" · 组合":""),parallelMode()?w==inputTarget():i==0,w.ready,w.failed,i,slots.size(),w.userId));
+                    result.add(new AppPanel.Item(w.id,w.component,w.name+(slots.card(w.id).apps.size()>1?" · 组合":""),parallelMode()?w==inputTarget():i==0,w.ready,w.failed,i,slots.size(),w.userId,w.launchDeferred));
                 return result;
             }
             public void add(String component){add(component,0);}
@@ -2941,7 +2974,7 @@ public final class StageActivity extends Activity {
         if(parallelMode()&&tile<0&&w.getLayoutParams()!=null&&(w.qualityChosen||w.failed))return false;
         StageLayout canvas=tile>=0?layout():canvasLayout(fullscreenCanvas&&slots.primaryCard(w.id));
         StageLayout.Bounds cardCanvas=tile>=0?parallelLayout(false).tile(tile):canvas.canvasTarget(0,0);
-        if(!w.failed||w.display>=0)ensureCanvasQuality(w,cardCanvas);
+        if(!w.launchDeferred&&(!w.failed||w.display>=0))ensureCanvasQuality(w,cardCanvas);
         StageLayout.Bounds pane=tile>=0?ParallelLayout.member(cardCanvas,memberIndex(w,card),card,dp(ParallelLayout.MEMBER_GUTTER_DP)):memberInCard(w,card,canvas,cardCanvas);
         boolean nativePixels=nativePixelCanvas(w);
         int paneWidth=Math.max(1,nativePixels?(int)Math.floor(pane.width()):Math.round(pane.width()));
@@ -4034,12 +4067,13 @@ public final class StageActivity extends Activity {
             main.post(()->{if(ending||w.removed||generation!=w.metadataGeneration)return;w.available=readyToRetry;w.capabilitySignals=refreshedSignals;w.name=title;w.chrome.name(title);w.cover.name(title);w.setContentDescription("应用窗口："+title);namingDefinition=null;
                 if(loadedIcon!=null){w.badge.icon.setImageDrawable(loadedIcon);w.cover.icon(loadedIcon);}
                 if(!readyToRetry){w.cancelTouch();if(w.load!=null)loads.cancel(w.load,SystemClock.uptimeMillis());w.failed=true;w.ready=false;w.cover.showStatus("应用暂不可用 · 配置已保留");}
+                else if(w.launchDeferred){w.failed=false;w.cover.showStatus("点按打开");}
                 else if(w.failed)retryWindow(w);updateTitle();refreshDock();arrange(false);
             });
         });}
     }
     private void retryWindow(AppWindow w){
-        if(ending||w.removed||w.activeSurface==null||w.retrying||!w.available)return;
+        if(ending||w.removed||w.launchDeferred||w.activeSurface==null||w.retrying||!w.available)return;
         if(w.failed&&w.display>=0&&service!=null){w.retrying=true;IWorkbenchService remote=service;int display=w.display;
             worker.execute(()->{boolean closed=false;try{closed=!"会话已结束".equals(remote.closeLiveWindow(display,session));}catch(Exception ignored){}boolean completed=closed;
                 main.post(()->{

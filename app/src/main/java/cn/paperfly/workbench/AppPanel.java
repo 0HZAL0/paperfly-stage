@@ -58,7 +58,7 @@ final class AppPanel extends Dialog {
     static final class Item {
         final int id, slot, cardCount, userId;
         final String component, name, key;
-        final boolean primary, ready, failed;
+        final boolean primary, ready, failed, launchDeferred;
 
         Item(int id, String component, String name, boolean primary, boolean ready, boolean failed,
              int slot, int cardCount) {
@@ -67,6 +67,11 @@ final class AppPanel extends Dialog {
 
         Item(int id, String component, String name, boolean primary, boolean ready, boolean failed,
              int slot, int cardCount, int userId) {
+            this(id,component,name,primary,ready,failed,slot,cardCount,userId,false);
+        }
+
+        Item(int id, String component, String name, boolean primary, boolean ready, boolean failed,
+             int slot, int cardCount, int userId, boolean launchDeferred) {
             this.id = id;
             this.slot = slot;
             this.cardCount = cardCount;
@@ -77,6 +82,7 @@ final class AppPanel extends Dialog {
             this.primary = primary;
             this.ready = ready;
             this.failed = failed;
+            this.launchDeferred = launchDeferred;
         }
     }
 
@@ -1254,6 +1260,7 @@ final class AppPanel extends Dialog {
             if (pinning) return "固定应用 " + (item.slot + 1);
             if (choosing()) return item.primary ? "默认主应用" : "侧栏应用 " + item.slot;
             if (item.failed) return "无法打开 · 可移除后重试";
+            if (item.launchDeferred) return "待打开 · 点按启动";
             if (!item.ready) return "正在打开…";
             return item.primary ? "主卡片" : "侧卡片 " + item.slot;
         }
