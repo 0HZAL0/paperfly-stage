@@ -41,11 +41,8 @@ public class WorkbenchService extends IWorkbenchService.Stub {
     private final LiveWindowEngine liveEngine;
     private final RecentTaskAccess recentTasks;
     private final CloneApplications cloneApps;
-    private final java.util.concurrent.ExecutorService inputExecutor = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
-        Thread thread = new Thread(r, "workbench-live-input");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private final LiveTouchQueue inputQueue = new LiveTouchQueue();
+    private final Thread inputWorker;
 
     private volatile IBinder session;
     private IBinder.DeathRecipient sessionDeath;
@@ -57,6 +54,26 @@ public class WorkbenchService extends IWorkbenchService.Stub {
         recentTasks = new RecentTaskAccess(serviceContext,ownerUid);
         liveEngine = new LiveWindowEngine(serviceContext,recentTasks,ownerUid / 100000);
         cloneApps = new CloneApplications(serviceContext,ownerUid / 100000);
+        inputWorker = new Thread(this::runInputLoop, "workbench-live-input");
+        inputWorker.setDaemon(true);
+        inputWorker.start();
+    }
+
+    private void runInputLoop() {
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
+        } catch (Throwable ignored) {}
+        while (true) {
+            try {
+                LiveTouchQueue.Item item = inputQueue.take();
+                item.run.run();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (Throwable error) {
+                android.util.Log.e("WorkbenchLive", "Input worker error", error);
+            }
+        }
     }
 
     synchronized void recoverLocal() { if (stageEngine != null) stageEngine.recover(); }
@@ -132,7 +149,9 @@ public class WorkbenchService extends IWorkbenchService.Stub {
         checkCaller();
         if (event == null) return;
         if (token == null || !token.equals(session)) { event.recycle(); return; }
-        inputExecutor.execute(() -> {
+        boolean coalescableMove = event.getActionMasked() == android.view.MotionEvent.ACTION_MOVE;
+        int pointerCount = event.getPointerCount();
+        inputQueue.enqueue(new LiveTouchQueue.Item(displayId, coalescableMove, pointerCount, () -> {
             long identity = Binder.clearCallingIdentity();
             try {
                 if (token.equals(session)) liveEngine.touch(displayId, event);
@@ -140,7 +159,7 @@ public class WorkbenchService extends IWorkbenchService.Stub {
                 event.recycle();
                 Binder.restoreCallingIdentity(identity);
             }
-        });
+        }, event::recycle));
     }
     @Override public synchronized Bundle liveInputStatus(IBinder token) throws RemoteException {
         checkCaller();
@@ -152,14 +171,14 @@ public class WorkbenchService extends IWorkbenchService.Stub {
     @Override public void liveKeyEvent(int displayId,android.view.KeyEvent event,IBinder token){
         checkCaller();
         if (event == null || token == null || !token.equals(session)) return;
-        inputExecutor.execute(() -> {
+        inputQueue.enqueue(new LiveTouchQueue.Item(displayId, false, 0, () -> {
             long identity = Binder.clearCallingIdentity();
             try {
                 if (token.equals(session)) liveEngine.keyEvent(displayId, event);
             } finally {
                 Binder.restoreCallingIdentity(identity);
             }
-        });
+        }, null));
     }
     @Override public void liveKey(int displayId, int keyCode, IBinder token) {
         checkCaller();
@@ -176,14 +195,14 @@ public class WorkbenchService extends IWorkbenchService.Stub {
     @Override public void focusLiveWindow(int displayId, IBinder token) {
         checkCaller();
         if (token == null || !token.equals(session)) return;
-        inputExecutor.execute(() -> {
+        inputQueue.enqueue(new LiveTouchQueue.Item(displayId, false, 0, () -> {
             long identity = Binder.clearCallingIdentity();
             try {
                 if (token.equals(session)) liveEngine.focus(displayId);
             } finally {
                 Binder.restoreCallingIdentity(identity);
             }
-        });
+        }, null));
     }
 
     @Override public synchronized boolean recoverLiveWindowFrame(int displayId, IBinder token) {

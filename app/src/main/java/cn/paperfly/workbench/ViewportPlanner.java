@@ -7,7 +7,9 @@ import cn.paperfly.workbench.model.AppDisplayProfile;
  *
  * <p>Preserves 1:1 native physical pixel sharpness while shaping logical dp viewports:
  * <ul>
- *   <li>Option A borderless 9:16 / 3:4 portrait canvases for locked-portrait apps in landscape panes;</li>
+ *   <li>Large-screen-first default: opens in full pane so tablet/landscape/splash-launcher apps
+ *       are never forced into phone windows, adapting to borderless 3:4 (tablets / short panes)
+ *       or 9:16 portrait canvases only when runtime observation confirms actual letterboxing;</li>
  *   <li>Tablet {@code sw600dp} breakpoint rescue when chrome/Dock insets drop a tablet pane into 500–599dp;</li>
  *   <li>Keyboard-safe minimum logical height and comfortable DPI corridor {@code [0.82x, 1.15x]};</li>
  *   <li>Per-app user shape and content scale overrides.</li>
@@ -68,7 +70,8 @@ final class ViewportPlanner {
         }
 
         Shape shape = selectShape(
-                paneWidth, paneHeight, displayDensity, freeformCard, tier, safeProfile, runtimeObservation);
+                paneWidth, paneHeight, deviceWidth, deviceHeight, displayDensity,
+                freeformCard, safeProfile, runtimeObservation);
         if (shape != Shape.FULL_PANE) {
             float aspect = shape == Shape.PORTRAIT_9_16 ? PORTRAIT_ASPECT : MODERATE_ASPECT;
             int targetWidth = Math.min(paneWidth, Math.max(320, Math.round(paneHeight * aspect)));
@@ -84,16 +87,17 @@ final class ViewportPlanner {
 
         CanvasSize full = planFullCanvas(
                 paneWidth, paneHeight, cardWidth, cardHeight,
-                deviceWidth, deviceHeight, displayDensity, nativePixels, tier, safeProfile);
+                deviceWidth, deviceHeight, displayDensity, nativePixels, safeSignals, safeProfile);
         return new Plan(full, Shape.FULL_PANE, tier, ignoreRestrictions);
     }
 
     private static Shape selectShape(
             int paneWidth,
             int paneHeight,
+            int deviceWidth,
+            int deviceHeight,
             int displayDensity,
             boolean freeformCard,
-            AppCapabilityProfiler.Tier tier,
             AppDisplayProfile profile,
             PortraitCompatibility.Window runtimeObservation) {
         if (freeformCard || paneWidth <= paneHeight) return Shape.FULL_PANE;
@@ -106,11 +110,18 @@ final class ViewportPlanner {
                 return Shape.MODERATE_3_4;
             case AUTO:
             default:
-                if (tier == AppCapabilityProfiler.Tier.LOCKED_RESIZABLE
-                        || tier == AppCapabilityProfiler.Tier.STRICT_PORTRAIT
-                        || (runtimeObservation != null && runtimeObservation.hasLetterboxMargin(paneWidth, paneHeight))) {
+                // Large-screen first: never preemptively shrink an app based solely on its
+                // static launcher manifest (splash activities, OEM non-resizeable tablet apps,
+                // or apps that dynamically unlock tablet layout when sw >= 600dp). Only adapt
+                // to a borderless portrait canvas once runtime observation confirms the active
+                // activity is genuinely letterboxed.
+                if (runtimeObservation != null
+                        && runtimeObservation.hasLetterboxMargin(paneWidth, paneHeight)) {
+                    int deviceSmallestDp = Math.min(deviceWidth, deviceHeight) * 160 / Math.max(100, displayDensity);
                     int paneHeightDp = paneHeight * 160 / Math.max(100, displayDensity);
-                    return paneHeightDp < SHORT_LANDSCAPE_THRESHOLD_DP
+                    // On physical tablets, use 3:4 moderate portrait rather than narrow 9:16
+                    // long displays so tablet OEM split IMEs keep normal key proportions.
+                    return deviceSmallestDp >= TABLET_BREAKPOINT_DP || paneHeightDp < SHORT_LANDSCAPE_THRESHOLD_DP
                             ? Shape.MODERATE_3_4
                             : Shape.PORTRAIT_9_16;
                 }
@@ -151,7 +162,7 @@ final class ViewportPlanner {
             int deviceHeight,
             int displayDensity,
             boolean nativePixels,
-            AppCapabilityProfiler.Tier tier,
+            AppCapabilitySignals signals,
             AppDisplayProfile profile) {
         CanvasSize base = nativePixels
                 ? CanvasSize.nativePaneWithin(paneWidth, paneHeight, displayDensity, cardWidth, cardHeight)
@@ -164,9 +175,7 @@ final class ViewportPlanner {
 
         // Rule 1: Tablet sw600dp breakpoint rescue when Dock/margins shrink a tablet pane into 500–599dp.
         int deviceSmallestDp = Math.min(deviceWidth, deviceHeight) * 160 / Math.max(100, displayDensity);
-        if (deviceSmallestDp >= TABLET_BREAKPOINT_DP
-                && (tier == AppCapabilityProfiler.Tier.UNIVERSAL_ADAPTIVE
-                    || profile.mode == AppDisplayProfile.Mode.FILL)) {
+        if (deviceSmallestDp >= TABLET_BREAKPOINT_DP && !signals.isGame()) {
             int minPaneEdge = Math.min(base.width, base.height);
             int rawSmallestDp = minPaneEdge * 160 / Math.max(100, scaledNativeDpi);
             if (rawSmallestDp >= TABLET_RESCUE_FLOOR_DP && rawSmallestDp < TABLET_BREAKPOINT_DP) {

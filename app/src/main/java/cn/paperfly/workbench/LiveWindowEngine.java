@@ -29,12 +29,18 @@ final class LiveWindowEngine {
     private Object inputManager;
     private Method inject, setDisplay;
     private int host = -1;
-    private int focusedDisplay = -1;
-    private boolean stagePresented = true;
+    private volatile int focusedDisplay = -1;
+    private volatile boolean stagePresented = true;
     private final RecentTaskAccess recentTasks;
     private final LivePower power;
     private final LiveInputSync inputSync = new LiveInputSync();
     private volatile Object cachedWindowManager;
+    private final java.util.concurrent.ScheduledExecutorService recoveryScheduler =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "WorkbenchEmptyRecovery");
+                t.setDaemon(true);
+                return t;
+            });
     private static final class Window implements LiveWindowActivity.Window {
         volatile VirtualDisplay display;
         LiveCanvasArea area;
@@ -42,12 +48,14 @@ final class LiveWindowEngine {
         final String component;
         final int user;
         final java.util.Set<Object> inputTokens=java.util.concurrent.ConcurrentHashMap.newKeySet();
+        final EmptyDisplayRecovery.State recovery = new EmptyDisplayRecovery.State();
         String windowId;
         int width,height,density;
         int taskId = -1;
         Object taskToken;
         volatile boolean surfaceAttached = true;
-        boolean restorePending, reusedTask, frameRecoveryRequested, ignoreSizeRestrictions;
+        volatile boolean restorePending;
+        boolean reusedTask, frameRecoveryRequested, ignoreSizeRestrictions;
         volatile boolean active=true;
         Window(VirtualDisplay d, Surface s, String c,int w,int h,int dpi,int user) { display=d; surface=s; component=c;width=w;height=h;density=dpi;this.user=user; }
         @Override public int displayId(){return display.getDisplay().getDisplayId();}
@@ -293,26 +301,46 @@ final class LiveWindowEngine {
         }
     }
 
-    synchronized Bundle activityLayout(int id) {
-        Window window = windows.get(id);
-        if (window == null || !stagePresented || !window.active || !window.surfaceAttached || window.restorePending)
-            return new Bundle();
-        ComponentName expected = ComponentName.unflattenFromString(window.component);
+    Bundle activityLayout(int id) {
+        final String component;
+        final int user, width, height, density, imeDisplayId, windowCount;
+        final Window snapshotWindow;
+        synchronized (this) {
+            Window window = windows.get(id);
+            if (window == null || !stagePresented || !window.active || !window.surfaceAttached || window.restorePending)
+                return new Bundle();
+            snapshotWindow = window;
+            component = window.component;
+            user = window.user;
+            width = window.width;
+            height = window.height;
+            density = window.density;
+            imeDisplayId = window.area != null ? 0 : id;
+            windowCount = windows.size();
+        }
+        ComponentName expected = ComponentName.unflattenFromString(component);
         if (expected == null) return new Bundle();
         String packageName = expected.getPackageName();
         try {
             LiveTaskCompat tasks = LiveTaskCompat.connect();
             List<LiveTaskCompat.Root> onDisplay = tasks.rootsOnDisplay(id);
-            if (windows.size() > 1 && hasForeignRoot(window, packageName, onDisplay)) {
-                Bundle handoff = handoffCrossAppLaunch(id, tasks);
-                if (handoff != null) return handoff;
+            if (windowCount > 1 && hasForeignRoot(snapshotWindow, packageName, onDisplay)) {
+                synchronized (this) {
+                    Window current = windows.get(id);
+                    if (current == snapshotWindow && stagePresented && current.active
+                            && current.surfaceAttached && !current.restorePending
+                            && windows.size() > 1 && hasForeignRoot(current, packageName, onDisplay)) {
+                        Bundle handoff = handoffCrossAppLaunch(id, tasks);
+                        if (handoff != null) return handoff;
+                    }
+                }
             }
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return new Bundle();
             LiveTaskCompat.Root visible = null;
             for (LiveTaskCompat.Root task : onDisplay) {
                 if (task.displayId != id || !task.visible) continue;
                 // Another task can render in the margins, so only trust a single owned root.
-                if (visible != null || task.userId != window.user) return new Bundle();
+                if (visible != null || task.userId != user) return new Bundle();
                 visible = task;
             }
             if (visible == null || visible.baseActivity == null || visible.topActivity == null)
@@ -320,9 +348,14 @@ final class LiveWindowEngine {
             if (!packageName.equals(visible.baseActivity.getPackageName())) return new Bundle();
             Bundle result = packageName.equals(visible.topActivity.getPackageName())
                     ? LiveActivityLayout.read(visible.taskInfo(), visible.topActivity,
-                            window.width, window.height, window.density)
+                            width, height, density)
                     : new Bundle();
-            LiveActivityLayout.reportImeVisibility(result, windowManager(), window.area != null ? 0 : id);
+            Object wm = cachedWindowManager;
+            if (wm == null) {
+                wm = windowManager();
+                if (wm != null) cachedWindowManager = wm;
+            }
+            LiveActivityLayout.reportImeVisibility(result, wm, imeDisplayId);
             return result;
         } catch (Exception | LinkageError unavailable) {
             return new Bundle();
@@ -458,19 +491,23 @@ final class LiveWindowEngine {
     }
 
     synchronized void touch(int id, MotionEvent event) {
-        if(event==null||!canPresentInput(id))return;
+        if (event == null || !canPresentInput(id)) return;
         try {
-            LiveWindowActivity.runInputIfActive(windows,id,()->{
-                if(event.getPointerCount()>10)return;
-                int source=event.getSource();if(source==0){source=InputDevice.SOURCE_TOUCHSCREEN;event.setSource(source);}
-                if(!InputPolicy.allowedPointerSource(source))return;
-                int action=event.getActionMasked();
-                if(action==MotionEvent.ACTION_OUTSIDE)return;
-                if(action==MotionEvent.ACTION_DOWN){
-                    if(power!=null)power.input(id);
-                    if(focusedDisplay!=id)focus(id);
+            LiveWindowActivity.runInputIfActive(windows, id, () -> {
+                if (event.getPointerCount() > 10) return;
+                int source = event.getSource();
+                if (source == 0) {
+                    source = InputDevice.SOURCE_TOUCHSCREEN;
+                    event.setSource(source);
                 }
-                inject(id,event);
+                if (!InputPolicy.allowedPointerSource(source)) return;
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_OUTSIDE) return;
+                if (action == MotionEvent.ACTION_DOWN) {
+                    if (power != null) power.input(id);
+                    if (focusedDisplay != id) focus(id);
+                }
+                inject(id, event);
             });
         } catch (Exception e) { Log.e("WorkbenchLive", "Touch failed", e); e.printStackTrace(); }
     }
@@ -598,6 +635,13 @@ final class LiveWindowEngine {
                 }
                 focusedDisplay = -1;
                 int expectedUser=window==null?ownerUser:window.user;
+                if (id != 0 && window != null && stagePresented && !hasVisibleTaskOnDisplay(tasks, id)
+                        && isHostVisible(tasks)
+                        && window.recovery.tryBeginFocusRecovery(SystemClock.uptimeMillis())) {
+                    String expectedWindowId = window.windowId;
+                    recoveryScheduler.execute(() -> recoverEmptyDisplay(id, window, expectedWindowId, id, "FOCUS_EMPTY_RESTORE"));
+                    return;
+                }
                 tasks.focusDisplay(id, host, expectedUser);
                 LiveTaskCompat.Root focused = tasks.focusedRoot();
                 if (focused == null || focused.displayId != id || focused.userId != expectedUser) return;
@@ -630,7 +674,7 @@ final class LiveWindowEngine {
                 android.view.KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM,
                 InputDevice.SOURCE_KEYBOARD), mode);
     }
-    private boolean inputSecurityRejected;
+    private volatile boolean inputSecurityRejected;
     private void inject(int id, InputEvent event) throws Exception { inject(id,event,0); }
     private void inject(int id, InputEvent event,int mode) throws Exception {
         if (inputManager == null) {
@@ -656,7 +700,7 @@ final class LiveWindowEngine {
             throw error;
         }
     }
-    synchronized Bundle inputStatus() {
+    Bundle inputStatus() {
         String property="";
         try {
             property=(String)Class.forName("android.os.SystemProperties")
@@ -985,16 +1029,36 @@ final class LiveWindowEngine {
         return remove(id,true);
     }
     private String remove(int id,boolean keepHost) {
-        Window window=windows.get(id);
+        Window window=windows.remove(id);
         if (window == null) return "窗口已移除";
-        if(keepHost)restoreBeforeHandoff(java.util.Collections.singletonList(window));
-        window=windows.remove(id);
         if(focusedDisplay==id)focusedDisplay=-1;
         if(power!=null)power.forget(id);
-        // Single-card removal needs the same hidden handoff as a whole-session exit.
-        // Never bring the removed application in front of the host, even for one frame.
-        if(keepHost)try{LiveTaskHandoff.returnBehind(java.util.Collections.singletonMap(id,window.user),window.inputTokens);}
-        catch(Exception|LinkageError error){Log.w("WorkbenchLive","Unable to return removed task behind host",error);}
+        if(keepHost){
+            ComponentName component=ComponentName.unflattenFromString(window.component);
+            String targetPackage=component==null?null:component.getPackageName();
+            List<TaskTerminationPolicy.PeerWindow> peers=new ArrayList<>();
+            java.util.Set<Integer> remainingTaskIds=new java.util.HashSet<>();
+            for(Window other:windows.values()){
+                ComponentName otherComponent=ComponentName.unflattenFromString(other.component);
+                String otherPkg=otherComponent==null?null:otherComponent.getPackageName();
+                if(otherPkg!=null)peers.add(new TaskTerminationPolicy.PeerWindow(otherPkg,other.user));
+                if(other.taskId>=0)remainingTaskIds.add(other.taskId);
+            }
+            LiveTaskTermination.Result terminated=LiveTaskTermination.terminate(
+                    id,targetPackage,window.user,window.taskId,peers,remainingTaskIds);
+            // If any unrelated or stubborn task still remains on this display, hand it back hidden
+            // so releasing the display never brings an app in front of the host.
+            if(terminated.needsFallbackHandoff){
+                try{LiveTaskHandoff.returnBehind(java.util.Collections.singletonMap(id,window.user),window.inputTokens);}
+                catch(Exception|LinkageError error){Log.w("WorkbenchLive","Unable to return remaining task behind host",error);}
+            }
+            try { window.display.release(); }
+            finally { if(window.area!=null)window.area.close();window.surface.release(); }
+            Log.i("WorkbenchLive","CLOSE display="+id+" pkg="+targetPackage+" user="+window.user
+                    +" removedTasks="+terminated.removedTasks+" forceStopped="+terminated.forceStopped
+                    +" fallbackHandoff="+terminated.needsFallbackHandoff);
+            return "应用已关闭";
+        }
         try { window.display.release(); }
         finally { if(window.area!=null)window.area.close();window.surface.release(); }
         Log.i("WorkbenchLive","CLOSE display="+id);
@@ -1052,7 +1116,10 @@ final class LiveWindowEngine {
             for(int display:resized.resumedDisplays())if(display==id)result.putBoolean("resumed",true);
             result.putBoolean("success",resized.success);
             result.putInt("displayId",id);
-            if(resized.success&&changed)result.putLong("frameAfterNanos",frameAfter[0]);
+            if(resized.success&&changed){
+                result.putLong("frameAfterNanos",frameAfter[0]);
+                schedulePostResizeRecovery(w,id);
+            }
             if(!resized.success)result.putString("detail",resized.detail);
         }catch(Exception e){result.putString("detail",e.toString());}return result;
     }
@@ -1166,7 +1233,10 @@ final class LiveWindowEngine {
             for(int display:swapped.resumedDisplays())if(display==id)result.putBoolean("resumed",true);
             result.putBoolean("success",swapped.success);
             result.putInt("displayId",resultingDisplay[0]);
-            if(swapped.success&&frameAfter[0]>0)result.putLong("frameAfterNanos",frameAfter[0]);
+            if(swapped.success&&frameAfter[0]>0){
+                result.putLong("frameAfterNanos",frameAfter[0]);
+                schedulePostResizeRecovery(w,resultingDisplay[0]);
+            }
             if(!swapped.success)result.putString("detail",swapped.detail);
         }catch(Exception e){result.putString("detail",e.toString());}
         return result;
@@ -1190,11 +1260,123 @@ final class LiveWindowEngine {
                     });
             result.putBoolean("success",resized.success);result.putIntArray("resumedDisplays",resized.resumedDisplays());
             if(!resized.success){result.putString("detail",resized.detail);Log.e("WorkbenchLive","Resize failed: "+resized.detail);}
-            else System.out.println("RESIZE windows="+changed.size()+" "+width+"x"+height+" density="+density);
+            else {
+                System.out.println("RESIZE windows="+changed.size()+" "+width+"x"+height+" density="+density);
+                for(Window w:changed)schedulePostResizeRecovery(w,w.displayId());
+            }
         }catch(Exception e){
             result.putString("detail",e.toString());Log.e("WorkbenchLive","Resize failed",e);
         }
         return result;
+    }
+    private boolean hasVisibleTaskOnDisplay(LiveTaskCompat tasks, int displayId) throws Exception {
+        for (LiveTaskCompat.Root task : tasks.rootsOnDisplay(displayId)) {
+            if (task.displayId == displayId && task.visible && task.topActivity != null) return true;
+        }
+        return false;
+    }
+    private void schedulePostResizeRecovery(Window window, int displayId) {
+        final int epoch;
+        final String expectedWindowId;
+        synchronized (this) {
+            if (windows.get(displayId) != window) return;
+            epoch = window.recovery.onResizeCompleted(true);
+            expectedWindowId = window.windowId;
+        }
+        if (epoch <= 0 || expectedWindowId == null) return;
+        for (long delayMs : EmptyDisplayRecovery.POST_RESIZE_CHECK_DELAYS_MS) {
+            recoveryScheduler.schedule(
+                    () -> checkAndRecoverAfterResize(displayId, window, expectedWindowId, epoch),
+                    delayMs,
+                    java.util.concurrent.TimeUnit.MILLISECONDS);
+        }
+    }
+    private void checkAndRecoverAfterResize(int displayId, Window window, String expectedWindowId, int expectedEpoch) {
+        synchronized (this) {
+            if (!stagePresented || windows.get(displayId) != window || !window.active
+                    || !expectedWindowId.equals(window.windowId)
+                    || !window.recovery.canCheckResize(expectedEpoch)) {
+                return;
+            }
+        }
+        try {
+            LiveTaskCompat tasks = LiveTaskCompat.connect();
+            if (!isHostVisible(tasks) || hasVisibleTaskOnDisplay(tasks, displayId)) return;
+        } catch (Exception | LinkageError error) {
+            Log.w("WorkbenchLive", "Empty-display check failed display=" + displayId, error);
+            return;
+        }
+        final int restoreFocusDisplay;
+        synchronized (this) {
+            if (!stagePresented || windows.get(displayId) != window || !window.active
+                    || !expectedWindowId.equals(window.windowId)
+                    || !window.recovery.tryBeginResizeRecovery(expectedEpoch, SystemClock.uptimeMillis())) {
+                return;
+            }
+            restoreFocusDisplay = focusedDisplay >= 0 ? focusedDisplay : -1;
+        }
+        recoverEmptyDisplay(displayId, window, expectedWindowId, restoreFocusDisplay, "RESIZE_EMPTY_RESTORE");
+    }
+    private void recoverEmptyDisplay(int displayId, Window window, String expectedWindowId,
+                                     int restoreFocusDisplay, String tag) {
+        long identity = android.os.Binder.clearCallingIdentity();
+        try {
+            ComponentName component;
+            int user;
+            boolean additional;
+            synchronized (this) {
+                if (!stagePresented || windows.get(displayId) != window || !window.active
+                        || !expectedWindowId.equals(window.windowId)) {
+                    return;
+                }
+                component = ComponentName.unflattenFromString(window.component);
+                user = window.user;
+                additional = new cn.paperfly.workbench.model.AppTarget(
+                        window.windowId, window.component, window.user).additionalInstance();
+            }
+            if (component == null) return;
+            LiveTaskCompat tasks = LiveTaskCompat.connect();
+            if (!isHostVisible(tasks) || hasVisibleTaskOnDisplay(tasks, displayId)) return;
+            ActivityInfo info = user == ownerUser
+                    ? AppLaunchEntries.find(context.getPackageManager(), component)
+                    : new CloneApplications(context, ownerUser).find(component, user);
+            if (info == null) return;
+            WorkbenchService.CommandResult restored = launchOnDisplay(
+                    AppLaunchEntries.component(info), user, displayId, additional);
+            Log.i("WorkbenchLive", tag + " display=" + displayId + " pkg=" + component.getPackageName()
+                    + " ok=" + restored.ok());
+            if (!restored.ok()) return;
+            List<LiveTaskCompat.Root> afterRoots = tasks.rootsOnDisplay(displayId);
+            synchronized (this) {
+                if (windows.get(displayId) != window || !expectedWindowId.equals(window.windowId)) return;
+                for (LiveTaskCompat.Root task : afterRoots) {
+                    if (task.displayId == displayId && task.userId == user && task.baseActivity != null
+                            && component.getPackageName().equals(task.baseActivity.getPackageName())) {
+                        if (window.area != null) window.area.attach(task.token);
+                        rememberTask(window, task);
+                        if (window.active && LiveFocusPolicy.restoreTaskFocusability(
+                                Build.MANUFACTURER, Build.DEVICE, Build.VERSION.SDK_INT)) {
+                            recentTasks.restoreFocusability(task.token);
+                        }
+                    }
+                }
+            }
+            if (restoreFocusDisplay >= 0) {
+                synchronized (this) {
+                    if (stagePresented && (restoreFocusDisplay == 0
+                            || (windows.containsKey(restoreFocusDisplay) && windows.get(restoreFocusDisplay).active))) {
+                        focus(restoreFocusDisplay);
+                    }
+                }
+            }
+        } catch (Exception | LinkageError error) {
+            Log.w("WorkbenchLive", tag + " failed display=" + displayId, error);
+        } finally {
+            synchronized (this) {
+                window.recovery.finishRecovery();
+            }
+            android.os.Binder.restoreCallingIdentity(identity);
+        }
     }
     private long resizeWindow(Window window,int width,int height,int density)throws Exception{
         if(window.area!=null)return window.area.resize(width,height,density);

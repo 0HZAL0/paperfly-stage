@@ -28,6 +28,15 @@ final class LiveCanvasPolicy {
         return sdk >= 37 && ("xiaomi".equalsIgnoreCase(manufacturer) || "redmi".equalsIgnoreCase(manufacturer));
     }
 
+    /**
+     * WindowManager transition type used when revealing a hidden or adopted task on HyperOS 4+.
+     * {@code TRANSIT_CHANGE} runs Shell's finish transaction to restore task leash alpha without
+     * invoking {@code TRANSIT_TO_FRONT}'s default slide-in animation inside the virtual display.
+     */
+    static String taskRevealTransitionField() {
+        return "TRANSIT_CHANGE";
+    }
+
     static boolean lenovoY700Gen4OnApi36(String manufacturer,String device,int sdk) {
         return sdk==36&&"lenovo".equalsIgnoreCase(manufacturer)&&"TB322FC".equalsIgnoreCase(device);
     }

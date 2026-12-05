@@ -2,7 +2,6 @@ package cn.paperfly.workbench;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -13,11 +12,29 @@ import android.view.View;
 final class RailFramePreview extends View {
     private static final int MAX_BUFFER_EDGE = 512;
 
+    interface PixelSampler {
+        int pixelAt(int x, int y);
+    }
+
     private final Bitmap image;
     private final Rect source;
     private final int contentWidth, contentHeight;
     private final RectF destination = new RectF();
     private final Paint imagePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+    static boolean hasReadablePixels(int right, int bottom, PixelSampler sampler) {
+        if (right <= 0 || bottom <= 0 || sampler == null) return false;
+        int cols = Math.min(5, right);
+        int rows = Math.min(5, bottom);
+        for (int row = 0; row < rows; row++) {
+            int y = Math.min(bottom - 1, (int) (((row + 0.5f) * bottom) / rows));
+            for (int col = 0; col < cols; col++) {
+                int x = Math.min(right - 1, (int) (((col + 0.5f) * right) / cols));
+                if (sampler.pixelAt(x, y) != 0) return true;
+            }
+        }
+        return false;
+    }
 
     static RailFramePreview capture(TextureView texture, int canvasWidth, int canvasHeight) {
         int width = texture.getWidth(), height = texture.getHeight();
@@ -38,11 +55,14 @@ final class RailFramePreview extends View {
         int contentHeight = Math.min(height, canvasHeight);
         int right = Math.max(1, Math.round((float) image.getWidth() * contentWidth / width));
         int bottom = Math.max(1, Math.round((float) image.getHeight() * contentHeight / height));
-        if (Color.alpha(image.getPixel(right / 2, bottom / 2)) == 0) {
+        if (!hasReadablePixels(right, bottom, image::getPixel)) {
             // TextureView can return the unchanged transparent bitmap on a failed readback.
             image.recycle();
             return null;
         }
+        // Video SurfaceView / RGBX readbacks can leave zero alpha in the video rect while
+        // TextureView itself is opaque; render the captured bitmap opaquely to match.
+        image.setHasAlpha(false);
         return new RailFramePreview(texture, image, new Rect(0, 0, right, bottom),
                 contentWidth, contentHeight);
     }

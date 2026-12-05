@@ -341,6 +341,141 @@ public class StageLayoutTest {
         }
     }
 
+    @Test public void fullscreenKeepsRailCardSizeAndVisibleGapSoTrailingCardsMoveUp(){
+        float density=2.25f;
+        for(boolean portrait:new boolean[]{false,true})
+            for(int mode:new int[]{WorkspaceStyle.CARDS_DEFAULT,WorkspaceStyle.CARDS_COMPACT}){
+                WorkspaceStyle style=cardMode(mode);
+                int width=portrait?1440:2304,fullHeight=portrait?2304:1440,normalHeight=fullHeight-120;
+                StageLayout normal=new StageLayout(width,normalHeight,density,false,7,style);
+                normal.dockInset=Math.round(StageLayout.DOCK_INSET_DP*density);
+                StageLayout.Bounds normalPrimary=normal.canvasTarget(0,0);
+                normal.railAspectRatio=normalPrimary.width()/normalPrimary.height();
+                normal.railReferenceHeight=normal.railHeight();
+
+                StageLayout full=new StageLayout(width,fullHeight,density,true,7,style);
+                full.railAspectRatio=normalPrimary.width()/normalPrimary.height();
+                full.railReferenceHeight=normal.railHeight();
+
+                StageLayout.Bounds fullPrimary=full.canvasTarget(0,0);
+                CanvasSize normalCanvas=CanvasSize.pane(Math.round(normalPrimary.width()),Math.round(normalPrimary.height()),360);
+                CanvasSize fullCanvas=CanvasSize.pane(Math.round(fullPrimary.width()),Math.round(fullPrimary.height()),360);
+
+                StageLayout.Bounds normalSlot1=normal.target(1,0),fullSlot1=full.target(1,0),fullSlot2=full.target(2,0);
+                assertEquals(normalSlot1.width(),fullSlot1.width(),.001f);
+                assertEquals(normalSlot1.height(),fullSlot1.height(),.001f);
+                assertEquals(normal.railItem(),full.railItem(),.001f);
+                assertTrue(full.railHeight()>normal.railHeight());
+                assertTrue(fullSlot1.top<normalSlot1.top);
+                assertTrue(full.target(5,0).top<normal.target(5,0).top);
+
+                StageLayout.Bounds shownNormal1=StageLayout.fitCanvas(fullSlot1,normalCanvas.width,normalCanvas.height);
+                StageLayout.Bounds shownNormal2=StageLayout.fitCanvas(fullSlot2,normalCanvas.width,normalCanvas.height);
+                assertEquals(full.railGap(),shownNormal2.top-shownNormal1.bottom,1f);
+
+                StageLayout.Bounds shownFromFull=StageLayout.fitCanvas(fullSlot1,fullCanvas.width,fullCanvas.height);
+                assertEquals(fullSlot1.top,shownFromFull.top,.01f);
+                assertEquals(fullSlot1.bottom,shownFromFull.bottom,.01f);
+                assertEquals(full.railGap(),shownNormal2.top-shownFromFull.bottom,1f);
+            }
+    }
+
+    @Test public void fullscreenFallbackRatioPreservesNormalRailGapWithoutExternalReference(){
+        float density=2.25f;
+        for(boolean portrait:new boolean[]{false,true}){
+            int width=portrait?1440:2304,height=portrait?2304:1440;
+            StageLayout normal=new StageLayout(width,height,density,false,6,WorkspaceStyle.DEFAULT);
+            normal.dockInset=Math.round(StageLayout.DOCK_INSET_DP*density);
+            StageLayout full=new StageLayout(width,height,density,true,6,WorkspaceStyle.DEFAULT);
+            StageLayout.Bounds normalCard=normal.target(1,0),fullCard=full.target(1,0);
+            assertEquals(normalCard.width(),fullCard.width(),.001f);
+            assertEquals(normalCard.height(),fullCard.height(),.001f);
+        }
+    }
+
+    @Test public void phoneLandscapeUsesFullSafeVerticalHeightAndKeepsDockGapWhenShown(){
+        float density=3.25f;
+        int width=2657,height=1125;
+        int hMargin=Math.round(StageLayout.PRIMARY_HORIZONTAL_MARGIN_DP*density);
+        WorkspaceStyle base=WorkspaceStyle.DEFAULT;
+        for(boolean right:new boolean[]{false,true})for(int mode:new int[]{WorkspaceStyle.CARDS_DEFAULT,WorkspaceStyle.CARDS_COMPACT,WorkspaceStyle.CARDS_ICONS}){
+            WorkspaceStyle style=new WorkspaceStyle(base.backgroundStart,base.backgroundMiddle,base.backgroundEnd,
+                    base.portraitRailDp,base.landscapeRailDp,base.maxRailFraction,right,mode,1f,"",0,true,true);
+            StageLayout normal=new StageLayout(width,height,density,false,5,style);
+            assertTrue(normal.phoneLandscape());
+            assertFalse(normal.topRail());
+            assertEquals(StageLayout.DOCK_INSET_DP+StageLayout.TOP_RAIL_DOCK_GAP_DP,normal.dockInsetDp(),.001f);
+            assertEquals(Math.round(48*density),normal.railTop(),.001f);
+            assertEquals(height,normal.railBottom(),.001f);
+
+            StageLayout.Bounds hiddenDockMain=normal.target(0,0);
+            assertEquals(0,hiddenDockMain.top,.001f);
+            assertEquals(height,hiddenDockMain.bottom,.001f);
+            assertEquals(hMargin,right?hiddenDockMain.left:width-hiddenDockMain.right,.001f);
+            assertEquals(normal.railWidth()+hMargin,right?width-hiddenDockMain.right:hiddenDockMain.left,.001f);
+
+            normal.dockInset=Math.round(normal.dockInsetDp()*density);
+            StageLayout.Bounds shownDockMain=normal.target(0,0);
+            assertEquals(0,shownDockMain.top,.001f);
+            assertEquals(height-normal.dockInset,shownDockMain.bottom,.001f);
+            assertEquals(Math.round(StageLayout.TOP_RAIL_DOCK_GAP_DP*density),
+                    (height-Math.round(StageLayout.DOCK_INSET_DP*density))-shownDockMain.bottom,1f);
+
+            StageLayout.Bounds add=normal.target(5,normal.clampOffset(Float.MAX_VALUE));
+            assertTrue(add.top>=normal.railTop()-1);
+            assertTrue(add.bottom<=normal.railBottom()+1);
+
+            StageLayout full=new StageLayout(width,height,density,true,5,style);
+            StageLayout.Bounds fullMain=full.target(0,0);
+            assertEquals(0,fullMain.top,.001f);
+            assertEquals(height,fullMain.bottom,.001f);
+            assertEquals(Math.round(8*density),full.railTop(),.001f);
+            assertEquals(height-Math.round(56*density),full.railBottom(),.001f);
+        }
+    }
+
+    @Test public void reservesDockCanvasExpandsPhoneLandscapeAndHiddenDockWithoutBreakingTabletAutoHide(){
+        StageLayout phonePortrait=new StageLayout(1080,2400,2.625f,false,5,WorkspaceStyle.DEFAULT);
+        assertTrue(phonePortrait.topRail());
+        assertFalse(phonePortrait.phoneLandscape());
+        assertTrue(phonePortrait.reservesDockCanvas(true,false));
+        assertFalse(phonePortrait.reservesDockCanvas(true,true));
+        assertFalse(phonePortrait.reservesDockCanvas(false,false));
+
+        StageLayout phoneLandscape=new StageLayout(2400,1080,2.625f,false,5,WorkspaceStyle.DEFAULT);
+        assertFalse(phoneLandscape.topRail());
+        assertTrue(phoneLandscape.phoneLandscape());
+        assertTrue(phoneLandscape.reservesDockCanvas(true,false));
+        assertFalse(phoneLandscape.reservesDockCanvas(true,true));
+        assertFalse(phoneLandscape.reservesDockCanvas(false,false));
+
+        StageLayout phoneLandscapeFull=new StageLayout(2400,1080,2.625f,true,5,WorkspaceStyle.DEFAULT);
+        assertFalse(phoneLandscapeFull.reservesDockCanvas(true,false));
+
+        StageLayout tabletLandscape=scene(false,false,5);
+        assertFalse(tabletLandscape.topRail());
+        assertFalse(tabletLandscape.phoneLandscape());
+        assertEquals(StageLayout.DOCK_INSET_DP,tabletLandscape.dockInsetDp(),.001f);
+        assertTrue(tabletLandscape.reservesDockCanvas(true,false));
+        assertTrue(tabletLandscape.reservesDockCanvas(true,true));
+        assertFalse(tabletLandscape.reservesDockCanvas(false,false));
+    }
+
+    @Test public void phoneLandscapeCapsInflatedStatusBarInsetWithoutCoveringTopCutout(){
+        float density=3.25f;
+        int cap=Math.round(StageLayout.PHONE_LANDSCAPE_MAX_STATUS_BAR_DP*density);
+        // HyperOS-like landscape: cutout rotated to left (cutoutTop=0), statusBars inflated to 152px (~46.8dp).
+        assertEquals(cap,StageLayout.sceneTopInset(2772,1280,density,152,0));
+        // Standard Android landscape status bar (24dp = 78px) stays untouched.
+        assertEquals(78,StageLayout.sceneTopInset(2772,1280,density,78,0));
+        // A real top cutout taller than the cap is never encroached.
+        assertEquals(140,StageLayout.sceneTopInset(2772,1280,density,152,140));
+        // Phone portrait and tablets keep their reported top inset untouched.
+        assertEquals(152,StageLayout.sceneTopInset(1280,2772,density,152,152));
+        assertEquals(152,StageLayout.sceneTopInset(1280,2772,density,152,0));
+        assertEquals(108,StageLayout.sceneTopInset(2304,1440,2.25f,108,0));
+    }
+
     private WorkspaceStyle cardMode(int mode){
         WorkspaceStyle base=WorkspaceStyle.DEFAULT;
         return new WorkspaceStyle(base.backgroundStart,base.backgroundMiddle,base.backgroundEnd,112,190,.19f,false,mode,1f,"",0,true);

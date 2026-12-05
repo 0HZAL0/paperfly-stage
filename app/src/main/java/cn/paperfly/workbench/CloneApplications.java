@@ -43,9 +43,10 @@ final class CloneApplications {
                 try {
                     for (ResolveInfo resolved : query(AppLaunchEntries.launcherIntent(), profile.id)) {
                         ActivityInfo info = resolved.activityInfo;
-                        if (!AppLaunchEntries.isPublicEntry(info) || context.getPackageName().equals(info.packageName)
-                                || !packages.add(info.packageName)) continue;
+                        if (!AppLaunchEntries.isPublicEntry(info) || context.getPackageName().equals(info.packageName))
+                            continue;
                         String label = AppLaunchEntries.label(context.getPackageManager(), info);
+                        if (!packages.add(info.packageName + "\0" + label)) continue;
                         components.add(AppLaunchEntries.component(info).flattenToString());
                         labels.add(label);
                         profiles.add(profile.name);

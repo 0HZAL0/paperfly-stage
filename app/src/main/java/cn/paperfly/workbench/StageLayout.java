@@ -8,6 +8,8 @@ final class StageLayout {
     static final float DOCK_INSET_DP = 62;
     static final float PRIMARY_HORIZONTAL_MARGIN_DP = 8;
     static final float PHONE_TOP_RAIL_MAX_WIDTH_DP = 600f;
+    static final float PHONE_LANDSCAPE_MAX_HEIGHT_DP = 500f;
+    static final float PHONE_LANDSCAPE_MAX_STATUS_BAR_DP = 34f;
     static final float TOP_RAIL_HANDLE_GAP_DP = 10f;
     static final float TOP_RAIL_DOCK_GAP_DP = 8f;
     // iQOO reference: far/near vertical edges ≈ 0.917, with a shared vertical vanishing point.
@@ -56,6 +58,8 @@ final class StageLayout {
     private final boolean fullscreen;
     private final WorkspaceStyle style;
     float dockInset;
+    float railAspectRatio;
+    float railReferenceHeight;
 
     StageLayout(int width, int height, float density, boolean fullscreen, int windowCount, WorkspaceStyle style) {
         if (width < 0 || height < 0 || density <= 0 || !Float.isFinite(density)
@@ -84,6 +88,21 @@ final class StageLayout {
         return style.topRailInPhonePortrait && height > width && width / density < PHONE_TOP_RAIL_MAX_WIDTH_DP;
     }
 
+    static boolean isPhoneLandscape(int width, int height, float density) {
+        return width > height && height / density < PHONE_LANDSCAPE_MAX_HEIGHT_DP;
+    }
+
+    /**
+     * Some phone ROMs report portrait cutout height (~46-52 dp) for landscape statusBars even when
+     * the cutout rotated to a side edge (cutoutTop == 0). Cap the landscape top bar inset so the
+     * primary card sits cleanly beneath the status bar without encroaching on any top cutout.
+     */
+    static int sceneTopInset(int displayWidth, int displayHeight, float density, int safeTop, int cutoutTop) {
+        if (safeTop <= 0 || density <= 0 || !isPhoneLandscape(displayWidth, displayHeight, density)) return safeTop;
+        int cap = Math.round(PHONE_LANDSCAPE_MAX_STATUS_BAR_DP * density);
+        return Math.min(safeTop, Math.max(cutoutTop, cap));
+    }
+
     static int fullPrimaryLeft(int width, int height, float density, WorkspaceStyle style) {
         return usesTopRail(width, height, density, style) ? 0
                 : Math.round(railWidthFor(width, height, density, style) + PRIMARY_HORIZONTAL_MARGIN_DP * density);
@@ -92,12 +111,17 @@ final class StageLayout {
     private int dp(float value) { return Math.round(value * density); }
     private boolean portrait() { return height > width; }
     boolean topRail() { return usesTopRail(width, height, density, style); }
-    float dockInsetDp() { return topRail() ? DOCK_INSET_DP + TOP_RAIL_DOCK_GAP_DP : DOCK_INSET_DP; }
+    boolean phoneLandscape() { return isPhoneLandscape(width, height, density); }
+    boolean reservesDockCanvas(boolean dockVisible, boolean dockAutoHide) {
+        if (fullscreen || !dockVisible) return false;
+        return !(dockAutoHide && (topRail() || phoneLandscape()));
+    }
+    float dockInsetDp() { return topRail() || phoneLandscape() ? DOCK_INSET_DP + TOP_RAIL_DOCK_GAP_DP : DOCK_INSET_DP; }
     int gap() { return dp(portrait() ? 8 : 12); }
     float railLeft() { return topRail() ? dp(PRIMARY_HORIZONTAL_MARGIN_DP) : (style.railRight ? width - railWidth() : 0); }
     float railRight() { return topRail() ? Math.max(railLeft() + 1, width - dp(PRIMARY_HORIZONTAL_MARGIN_DP)) : (style.railRight ? width : railWidth()); }
-    float railTop() { return topRail() ? dp(4) : (fullscreen ? dp(8) : dp(56)); }
-    float railBottom() { return topRail() ? railTop() + topRailHeight() : height - dp(fullscreen ? 56 : 8); }
+    float railTop() { return topRail() ? dp(4) : (fullscreen ? dp(8) : dp(phoneLandscape() ? 48 : 56)); }
+    float railBottom() { return topRail() ? railTop() + topRailHeight() : height - dp(fullscreen ? 56 : (phoneLandscape() ? 0 : 8)); }
     float topRailHandleCenterY() { return railBottom() + dp(TOP_RAIL_HANDLE_GAP_DP) + dp(10); }
     float perspectiveHorizon() { return (railTop() + railBottom()) / 2; }
     float railHeight() { return topRail() ? topRailHeight() : Math.max(dp(100), railBottom() - railTop()); }
@@ -118,16 +142,45 @@ final class StageLayout {
     private float topRailCardWidth() {
         float h = topRailHeight();
         if (style.cardMode == WorkspaceStyle.CARDS_ICONS) return h;
-        Bounds main = target(0, 0);
-        float ratio = main.width() / main.height();
+        float ratio = railCardRatio();
         float maxCardWidth = Math.max(dp(48), railViewport() * .42f);
         return Math.max(dp(40), Math.min(maxCardWidth, h * ratio));
     }
+    private float railCardRatio() {
+        if (railAspectRatio > 0 && Float.isFinite(railAspectRatio)) return railAspectRatio;
+        Bounds ref = normalPrimaryCanvas();
+        return ref.width() / ref.height();
+    }
+    private Bounds normalPrimaryCanvas() {
+        Bounds result;
+        if (topRail()) {
+            float mainTop = railBottom() + dp(TOP_RAIL_HANDLE_GAP_DP);
+            float margin = dp(PRIMARY_HORIZONTAL_MARGIN_DP);
+            float reserveDock = fullscreen ? dp(dockInsetDp()) : dockInset;
+            result = new Bounds(margin, mainTop, Math.max(margin + 1, width - margin),
+                    Math.max(mainTop + 1, height - reserveDock));
+        } else {
+            float rail = railWidth(), margin = dp(PRIMARY_HORIZONTAL_MARGIN_DP);
+            float verticalMargin = phoneLandscape() ? 0 : dp(8);
+            float reserveDock = fullscreen ? dp(dockInsetDp()) : dockInset;
+            result = new Bounds(rail + margin, verticalMargin, Math.max(rail + margin + 1, width - margin),
+                    Math.max(verticalMargin + 1, height - verticalMargin - reserveDock));
+        }
+        if (style.aspectRatio > 0) {
+            float w = Math.min(result.width(), result.height() * style.aspectRatio);
+            float h = w / style.aspectRatio;
+            result = new Bounds(result.left + (result.width() - w) / 2, result.top + (result.height() - h) / 2,
+                    result.left + (result.width() + w) / 2, result.top + (result.height() + h) / 2);
+        }
+        return result;
+    }
     private float railCardHeight() {
         if(style.cardMode==WorkspaceStyle.CARDS_ICONS)return Math.max(1,Math.min(dp(56),railWidth()-gap()));
-        Bounds main=target(0,0);float ratio=main.width()/main.height();
+        float ratio=railCardRatio();
         float available=baseRailWidthFor(width,height,density,style)-gap();
-        float slot=railHeight()/Math.min(4,railEntries())-railGap();
+        float referenceHeight=railReferenceHeight>0&&Float.isFinite(railReferenceHeight)
+                ?Math.min(railHeight(),railReferenceHeight):railHeight();
+        float slot=referenceHeight/Math.min(4,railEntries())-railGap();
         float height=Math.max(1f,Math.min(available/ratio,slot));
         return style.cardMode==WorkspaceStyle.CARDS_COMPACT?Math.max(1,height*.82f):height;
     }
@@ -225,11 +278,63 @@ final class StageLayout {
             return new Bounds(fullPrimaryLeft(width, height, density, style), 0, width, height);
         float top = railTop(), gap = gap(), rail = railWidth(), ah = railHeight(),margin=dp(PRIMARY_HORIZONTAL_MARGIN_DP);
         if (slot == 0) {
-            return new Bounds(rail+margin,dp(8),Math.max(rail+margin+1,width-margin),Math.max(dp(8)+1,height-dp(8)));
+            float verticalMargin = phoneLandscape() ? 0 : dp(8);
+            return new Bounds(rail + margin, verticalMargin,
+                    Math.max(rail + margin + 1, width - margin),
+                    Math.max(verticalMargin + 1, height - verticalMargin));
         }
-        Bounds main=target(0,0);float ratio=main.width()/main.height();
+        float ratio=railCardRatio();
         float item=railItem(),h=railCardHeight(),w=style.cardMode==WorkspaceStyle.CARDS_ICONS?h:h*ratio,x=(rail+gap-w)/2;
         float y = top + RailLayout.itemTop(slot - 1, railEntries(), item, ah, railOffset)+railGap()/2;
         return new Bounds(x, y, x + w, y + h);
+    }
+
+    static final float MAX_HORIZONTAL_COVER_CROP = 1.6f;
+
+    static final class CoverCrop {
+        static final CoverCrop IDENTITY = new CoverCrop(1f, 1f, 0f, 0f, true);
+        final float scaleX, scaleY, translateX, translateY;
+        final boolean opaque;
+
+        CoverCrop(float scaleX, float scaleY, float translateX, float translateY, boolean opaque) {
+            this.scaleX = scaleX;
+            this.scaleY = scaleY;
+            this.translateX = translateX;
+            this.translateY = translateY;
+            this.opaque = opaque;
+        }
+
+        boolean isIdentity() {
+            return scaleX == 1f && scaleY == 1f && translateX == 0f && translateY == 0f && opaque;
+        }
+    }
+
+    /**
+     * Computes a local content transform inside a non-uniformly scaled card so that a canvas
+     * from the previous orientation renders cleanly without stretching:
+     * - Portrait canvas in landscape slot: fills width and top-aligns (shows app header/content).
+     * - Landscape canvas in portrait slot: caps horizontal crop at {@link #MAX_HORIZONTAL_COVER_CROP}
+     *   and centers vertically over the card surface so wide content is not zoomed into a narrow slice.
+     */
+    static CoverCrop coverCrop(float targetWidth, float targetHeight, int canvasWidth, int canvasHeight) {
+        if (targetWidth <= 0f || targetHeight <= 0f || canvasWidth <= 0 || canvasHeight <= 0) {
+            return CoverCrop.IDENTITY;
+        }
+        float sx = targetWidth / canvasWidth;
+        float sy = targetHeight / canvasHeight;
+        float maxScale = Math.max(sx, sy);
+        if (maxScale <= 0f || Math.abs(sx - sy) <= 0.02f * maxScale) {
+            return CoverCrop.IDENTITY;
+        }
+        if (sx >= sy) {
+            float my = sx / sy;
+            return new CoverCrop(1f, my, 0f, 0f, true);
+        }
+        float s = Math.min(sy, sx * MAX_HORIZONTAL_COVER_CROP);
+        float mx = s / sx;
+        float my = s / sy;
+        float tx = canvasWidth * (1f - mx) * 0.5f;
+        float ty = canvasHeight * (1f - my) * 0.5f;
+        return new CoverCrop(mx, my, tx, ty, my >= 0.999f);
     }
 }

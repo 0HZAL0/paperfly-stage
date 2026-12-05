@@ -80,7 +80,7 @@ final class StageMenu {
     }
     static void updateMemorySummary(WorkbenchDialog dialog,String memory){
         TextView value=dialog.body.findViewWithTag(MEMORY_VALUE_TAG);if(value==null)return;
-        value.setText(memory);View row=(View)value.getParent();row.setContentDescription("内存占用，"+memory+"，点击查看详情");
+        value.setText(memory);View row=(View)value.getParent();row.setContentDescription("系统可用内存，"+memory+"，点击查看详情");
     }
     private static void headerRow(WorkbenchDialog d,String title,boolean hasApp,String memory,Runnable memoryAction){
         Context c=d.getContext();
@@ -104,9 +104,9 @@ final class StageMenu {
         chip.setPadding(WorkbenchUi.dp(c,10),WorkbenchUi.dp(c,6),WorkbenchUi.dp(c,8),WorkbenchUi.dp(c,6));
         chip.setBackground(WorkbenchUi.touchBorder(c,WorkbenchUi.GROUP,WorkbenchUi.LINE,99));
         chip.setFocusable(true);
-        chip.setContentDescription("内存占用，"+memory+"，点击查看详情");
+        chip.setContentDescription("系统可用内存，"+memory+"，点击查看详情");
         chip.setTooltipText("查看内存详情");
-        TextView prefix=WorkbenchUi.text(c,"内存",12,WorkbenchUi.MUTED);
+        TextView prefix=WorkbenchUi.text(c,"可用",12,WorkbenchUi.MUTED);
         prefix.setMaxLines(1);
         chip.addView(prefix);
         TextView value=WorkbenchUi.text(c,memory,12,0xe6eef2f7);

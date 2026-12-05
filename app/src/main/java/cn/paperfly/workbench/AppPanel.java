@@ -44,7 +44,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
 
@@ -845,12 +844,12 @@ final class AppPanel extends Dialog {
         int previous = grid.getFirstVisiblePosition();
         String anchor = preservePosition && previous >= 0 && previous < filtered.size()
                 ? filtered.get(previous).key : null;
-        String query = search.getText().toString().trim().toLowerCase(Locale.ROOT);
+        String query = search.getText().toString();
         filtered.clear();
         int position = 0;
         for (AppCatalog.Entry entry : ordered) {
             if (entry.userId != 0 && !host.supportsClones()) continue;
-            if (entry.searchKey.contains(query)) {
+            if (AppSearchIndex.matches(entry.searchKey, query)) {
                 if (entry.key.equals(anchor)) position = filtered.size();
                 filtered.add(entry);
             }
@@ -912,8 +911,10 @@ final class AppPanel extends Dialog {
             message = "无法读取应用 · 点此重试";
             retry = true;
         } else if (directory.indexing && search.length() > 0) message = "正在准备拼音搜索…";
-        else if (directory.entries.isEmpty()) message = "没有可添加的应用";
-        else message = "没有找到匹配的应用";
+        else if (directory.entries.isEmpty()) {
+            message = "未读取到应用 · 请检查「读取应用列表」权限后点此重试";
+            retry = true;
+        } else message = "没有找到匹配的应用";
         empty.setText(message);
         empty.setOnClickListener(retry ? v -> catalog.retry() : null);
         empty.setClickable(retry);

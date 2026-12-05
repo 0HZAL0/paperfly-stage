@@ -60,9 +60,22 @@ final class StageMenuPresentation {
     List<Row> topRows(){return topRows;}
     List<Row> currentApplicationRows(){return currentApplicationRows;}
     List<Row> workspaceRows(){return workspaceRows;}
-    static String memorySummary(long totalKb,boolean hasReport){
-        if(totalKb>=0)return "约 "+memorySize(totalKb);
+    static String memorySummary(long availableKb,long totalKb,boolean hasReport){
+        if(availableKb>=0&&totalKb>0){
+            long shownAvailable=Math.min(availableKb,totalKb);
+            if(shownAvailable>=1024*1024&&totalKb>=1024*1024){
+                return String.format(java.util.Locale.ROOT,"%.1f / %.1f GB",shownAvailable/1048576d,totalKb/1048576d);
+            }
+            if(shownAvailable<1024*1024&&totalKb<1024*1024){
+                return Math.round(shownAvailable/1024d)+" / "+Math.round(totalKb/1024d)+" MB";
+            }
+            return compactMemorySize(shownAvailable)+" / "+compactMemorySize(totalKb);
+        }
         return hasReport?"暂不可用":"正在采样";
+    }
+    private static String compactMemorySize(long kb){
+        if(kb<0)return "暂不可用";
+        return kb>=1024*1024?String.format(java.util.Locale.ROOT,"%.1f GB",kb/1048576d):Math.round(kb/1024d)+" MB";
     }
     static String memorySize(long kb){
         if(kb<0)return "暂不可用";

@@ -144,16 +144,19 @@ public final class StageMenuPresentationTest {
     }
 
     @Test public void memorySummaryIsSamplingBeforeTheFirstResult() {
-        assertEquals("正在采样",StageMenuPresentation.memorySummary(-1,false));
+        assertEquals("正在采样",StageMenuPresentation.memorySummary(-1,-1,false));
     }
 
     @Test public void memorySummaryIsUnavailableAfterAnEmptyResult() {
-        assertEquals("暂不可用",StageMenuPresentation.memorySummary(-1,true));
+        assertEquals("暂不可用",StageMenuPresentation.memorySummary(-1,-1,true));
+        assertEquals("暂不可用",StageMenuPresentation.memorySummary(512*1024,0,true));
     }
 
-    @Test public void memorySummaryFormatsMegabytesAndGigabytes() {
-        assertEquals("约 512 MB",StageMenuPresentation.memorySummary(512*1024,true));
-        assertEquals("约 1.50 GB",StageMenuPresentation.memorySummary(1536*1024,true));
+    @Test public void memorySummaryFormatsAvailableAndTotalMemory() {
+        assertEquals("6.4 / 15.2 GB",StageMenuPresentation.memorySummary(Math.round(6.4*1024*1024),Math.round(15.2*1024*1024),false));
+        assertEquals("680 MB / 15.2 GB",StageMenuPresentation.memorySummary(680*1024,Math.round(15.2*1024*1024),true));
+        assertEquals("512 / 960 MB",StageMenuPresentation.memorySummary(512*1024,960*1024,true));
+        assertEquals("12.0 / 12.0 GB",StageMenuPresentation.memorySummary(14L*1024*1024,12L*1024*1024,true));
     }
 
     private static StageMenuPresentation.Row row(StageMenuPresentation presentation,StageMenuPresentation.Command command) {
