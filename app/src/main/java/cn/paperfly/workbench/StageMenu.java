@@ -48,9 +48,9 @@ final class StageMenu {
         return create(activity,anchor,app,memory,fullscreen,multiMember,railActive,true,true,actions);
     }
     static WorkbenchDialog create(Activity activity,View anchor,String app,String memory,boolean fullscreen,boolean multiMember,boolean railActive,boolean railActivityEditable,boolean cardCommands,Actions actions){
-        return create(activity,anchor,app,memory,fullscreen,multiMember,railActive,railActivityEditable,cardCommands,false,false,actions,null,null);
+        return create(activity,anchor,app,memory,fullscreen,multiMember,railActive,railActivityEditable,cardCommands,false,false,actions,null,null,null);
     }
-    static WorkbenchDialog create(Activity activity,View anchor,String app,String memory,boolean fullscreen,boolean multiMember,boolean railActive,boolean railActivityEditable,boolean cardCommands,boolean parallelMode,boolean showPairAxis,Actions actions,Runnable collapseControls,String revealHint){
+    static WorkbenchDialog create(Activity activity,View anchor,String app,String memory,boolean fullscreen,boolean multiMember,boolean railActive,boolean railActivityEditable,boolean cardCommands,boolean parallelMode,boolean showPairAxis,Actions actions,Runnable collapseControls,String revealHint,Runnable addApps){
         boolean hasApp=app!=null;
         StageMenuPresentation presentation=new StageMenuPresentation(hasApp,multiMember,fullscreen,railActive,railActivityEditable,cardCommands,parallelMode,showPairAxis);
         WorkbenchDialog d=new WorkbenchDialog(activity,parallelMode?"多任务":"工作台",null,480).anchoredTo(anchor).menuSurface();
@@ -64,6 +64,7 @@ final class StageMenu {
             columns.addView(current,new LinearLayout.LayoutParams(0,-2,1));
         }
         LinearLayout workspace=group(d,parallelMode?"多任务":"工作台",presentation.workspaceRows(),parallelMode,actions);
+        if(addApps!=null)command(d,workspace,new Action(WorkbenchIcon.Kind.PLUS,"添加应用","打开应用列表",addApps));
         LinearLayout.LayoutParams workspaceParams=new LinearLayout.LayoutParams(0,-2,1);
         if(hasApp)workspaceParams.leftMargin=WorkbenchUi.dp(d.getContext(),10);
         columns.addView(workspace,workspaceParams);

@@ -143,12 +143,27 @@ public class StageLayoutTest {
                 }
     }
 
-    @Test public void lastAddCardIsReachableWithZeroOneOrManyAppsInEitherMode() {
+    @Test public void sidebarScrollIncludesOnlyAppCards() {
         for(boolean portrait:new boolean[]{false,true})for(boolean full:new boolean[]{false,true})for(int count:new int[]{0,1,9,24}) {
             StageLayout layout=scene(portrait,full,count);
-            StageLayout.Bounds add=layout.target(Math.max(1,count),layout.clampOffset(Float.MAX_VALUE));
-            assertTrue(add.top>=layout.railTop()-1);assertTrue(add.bottom<=layout.railBottom()+1);assertTrue(add.right>add.left);
+            assertFalse(layout.topRail());
+            assertEquals(Math.max(0,count-1),layout.railEntries());
+            float offset=layout.clampOffset(Float.MAX_VALUE);
+            if(count<=1)assertEquals(0,offset,0);
+            else{
+                StageLayout.Bounds last=layout.target(count-1,offset);
+                assertTrue(last.top>=layout.railTop()-1);assertTrue(last.bottom<=layout.railBottom()+1);
+            }
+        }
+    }
+
+    @Test public void phoneTopRailAddCardRemainsReachable() {
+        for(boolean full:new boolean[]{false,true})for(int count:new int[]{0,1,9,24}) {
+            StageLayout layout=new StageLayout(1080,2400,3f,full,count,WorkspaceStyle.DEFAULT);
+            assertTrue(layout.topRail());
             assertEquals(Math.max(1,count),layout.railEntries());
+            StageLayout.Bounds add=layout.target(Math.max(1,count),layout.clampOffset(Float.MAX_VALUE));
+            assertTrue(add.left>=layout.railLeft()-1);assertTrue(add.right<=layout.railRight()+1);
         }
     }
 
@@ -179,7 +194,7 @@ public class StageLayoutTest {
         }
     }
 
-    @Test public void fourPreviewsFitAndFifthAddCardRemainsReachable(){
+    @Test public void fourSidebarPreviewsFitWithoutAnExtraSlot(){
         for(boolean portrait:new boolean[]{false,true})for(boolean full:new boolean[]{false,true}){
             StageLayout layout=scene(portrait,full,5);float bottom=layout.railTop();
             for(int slot=1;slot<=4;slot++){
@@ -187,8 +202,7 @@ public class StageLayoutTest {
                 assertTrue(card.top>=bottom);assertTrue(card.bottom<=layout.railBottom());
                 assertTrue(card.width()>60);assertTrue(card.height()>60);bottom=card.bottom;
             }
-            StageLayout.Bounds add=layout.target(5,layout.clampOffset(Float.MAX_VALUE));
-            assertTrue(add.top>=layout.railTop());assertTrue(add.bottom<=layout.railBottom());
+            assertEquals(0,layout.clampOffset(Float.MAX_VALUE),.001f);
         }
     }
 
@@ -421,9 +435,9 @@ public class StageLayoutTest {
             assertEquals(Math.round(StageLayout.TOP_RAIL_DOCK_GAP_DP*density),
                     (height-Math.round(StageLayout.DOCK_INSET_DP*density))-shownDockMain.bottom,1f);
 
-            StageLayout.Bounds add=normal.target(5,normal.clampOffset(Float.MAX_VALUE));
-            assertTrue(add.top>=normal.railTop()-1);
-            assertTrue(add.bottom<=normal.railBottom()+1);
+            StageLayout.Bounds last=normal.target(4,normal.clampOffset(Float.MAX_VALUE));
+            assertTrue(last.top>=normal.railTop()-1);
+            assertTrue(last.bottom<=normal.railBottom()+1);
 
             StageLayout full=new StageLayout(width,height,density,true,5,style);
             StageLayout.Bounds fullMain=full.target(0,0);

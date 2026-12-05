@@ -269,6 +269,7 @@ public final class StageActivity extends Activity {
         addCard.addView(addBadge,new FrameLayout.LayoutParams(dp(38),dp(38),Gravity.CENTER));
         addCard.setContentDescription("添加应用卡片");addCard.setOnClickListener(v->pickApp());
         addCard.setOnTouchListener((v,e)->{handleRailTouch(null,e,true);return true;});
+        addCard.setVisibility(View.GONE);
         scene.addView(addCard,new FrameLayout.LayoutParams(dp(140),dp(100)));addCard.setTranslationZ(dp(4));
         parallelDividers=new ParallelDividers(this,new ParallelDividers.Listener(){
             public boolean begin(Axis axis){return beginParallelResize(axis);}
@@ -1520,7 +1521,6 @@ public final class StageActivity extends Activity {
     private int sceneGap(){return layout().gap();}
     private float railBottom(){return layout().railBottom();}
     private float railWidth(){return layout().railWidth();}
-    private int railEntries(){return layout().railEntries();}
     private void clampRail(){railOffset=layout().clampOffset(railOffset);}
     private StageLayout.Bounds target(int slot){return layout().target(slot,railOffset);}
     private boolean canResizeParallel(){
@@ -1760,11 +1760,12 @@ public final class StageActivity extends Activity {
             w.badge.setVisibility(representative&&side&&badgeInBounds?View.VISIBLE:View.INVISIBLE);
             w.badge.setTranslationX(badgeX);w.badge.setTranslationY(badgeY);
         }
-        StageLayout.Bounds card=target(Math.max(1,slots.size()));
-        FrameLayout.LayoutParams layout=(FrameLayout.LayoutParams)addCard.getLayoutParams();int width=Math.max(1,Math.round(card.width())),height=Math.max(1,Math.round(card.height()));
-        if(layout.width!=width||layout.height!=height){layout.width=width;layout.height=height;addCard.setLayoutParams(layout);}
-        addCardPose.apply(addCard,card.left,card.top,1,width,sideTilt(),presentedPerspectiveHorizon());
         if(topRail()){
+            StageLayout.Bounds card=target(Math.max(1,slots.size()));
+            FrameLayout.LayoutParams layout=(FrameLayout.LayoutParams)addCard.getLayoutParams();
+            int width=Math.max(1,Math.round(card.width())),height=Math.max(1,Math.round(card.height()));
+            if(layout.width!=width||layout.height!=height){layout.width=width;layout.height=height;addCard.setLayoutParams(layout);}
+            addCardPose.apply(addCard,card.left,card.top,1,width,0,presentedPerspectiveHorizon());
             int clipLeft=Math.max(0,Math.min(width,(int)Math.ceil(railLeft()-card.left))),clipRight=Math.max(clipLeft,Math.min(width,(int)Math.floor(railRight()-card.left)));
             if(!addCardClipApplied||addCardClip.left!=clipLeft||addCardClip.top!=0||addCardClip.right!=clipRight||addCardClip.bottom!=height){
                 addCardClip.set(clipLeft,0,clipRight,height);
@@ -1773,15 +1774,7 @@ public final class StageActivity extends Activity {
             }
             addCard.setVisibility(clipRight>clipLeft?View.VISIBLE:View.INVISIBLE);
             positionTopRailHandle();
-        }else{
-            int top=Math.max(0,Math.min(height,(int)Math.ceil(presentedRailTop()-card.top))),bottom=Math.max(top,Math.min(height,(int)Math.floor(presentedRailBottom()-card.top)));
-            if(!addCardClipApplied||addCardClip.left!=0||addCardClip.top!=top||addCardClip.right!=width||addCardClip.bottom!=bottom){
-                addCardClip.set(0,top,width,bottom);
-                addCardClipApplied=true;
-                addCard.setClipBounds(addCardClip);
-            }
-            addCard.setVisibility(bottom>top?View.VISIBLE:View.INVISIBLE);
-        }
+        }else addCard.setVisibility(View.GONE);
         parallelDividers.showDropTarget(null,null);
         parallelDividers.showAddTarget(null);
         parallelDividers.update(null,.5f,.5f,.5f);
@@ -1813,7 +1806,7 @@ public final class StageActivity extends Activity {
             w.syncClipBounds(false,0,0,0,0);
             applyParallelWindowPose(w);
         }
-        addCard.setVisibility(View.INVISIBLE);
+        addCard.setVisibility(View.GONE);
         updateParallelDividers(lastFrameNanos==0?parallelLayout(true):null);
         updateSplitDivider();
     }
@@ -2068,6 +2061,7 @@ public final class StageActivity extends Activity {
         AppWindow w=inputTarget();boolean multiMember=w!=null&&slots.card(w.id).apps.size()>1;
         String currentCardId=w!=null&&slots.card(w.id)!=null?slots.card(w.id).id:null;
         boolean showPairAxis=parallelMode()&&parallelTiles.size()>=2;
+        Runnable addApps=!parallelMode()&&!topRail()&&(!dockShown||presentation.immersive())?this::pickApp:null;
         View anchor=parallelMode()?dock.parallelMenuAnchor():topRail()?topRailHandle:presentation.immersive()?restoreButton:toolbar.menuAnchor();
         long[] systemMemory=systemMemoryKb();
         WorkbenchDialog dialog=StageMenu.create(this,anchor,w==null?null:w.name,
@@ -2090,7 +2084,7 @@ public final class StageActivity extends Activity {
             public void newWindow(){if(w!=null)newInstance(w);}
             public void memory(){showMemory();}public void remove(){if(w!=null)StageActivity.this.remove(w);}public void exit(){returnHome();}
         },presentation.parallelControlsVisible()?()->setParallelControlsVisible(false):null,
-                "轻点悬浮球打开");
+                "轻点悬浮球打开",addApps);
         stageMenuDialog=dialog;showWorkbenchDialog(dialog);renderMemory();scheduleMemory(MemorySamplingPolicy.Trigger.OPEN,false);
     }
     private void setParallelControlsVisible(boolean visible){
@@ -3328,8 +3322,14 @@ public final class StageActivity extends Activity {
                 .putFloat("parallel_columns",presentation.parallelFraction(Axis.COLUMNS)).putFloat("parallel_rows",presentation.parallelFraction(Axis.ROWS))
                 .putFloat("parallel_trailing_rows",presentation.parallelFraction(Axis.TRAILING_ROWS))
                 .putInt("scene_width",scene.getWidth()).putInt("scene_height",scene.getHeight()).apply();
-        org.json.JSONObject card=new org.json.JSONObject();try{StageLayout.Bounds b=target(Math.max(1,slots.size()));card.put("x",b.left).put("y",b.top).put("width",addCard.getLayoutParams().width).put("height",addCard.getLayoutParams().height).put("visible",addCard.getVisibility()==View.VISIBLE)
-                    .put("corners",projectedCorners(addCard,addCard.getLayoutParams().width,addCard.getLayoutParams().height));}catch(Exception ignored){}
+        org.json.JSONObject card=new org.json.JSONObject();try{
+            card.put("visible",addCard.getVisibility()==View.VISIBLE);
+            if(addCard.getVisibility()!=View.GONE){
+                StageLayout.Bounds b=target(Math.max(1,slots.size()));
+                card.put("x",b.left).put("y",b.top).put("width",addCard.getLayoutParams().width).put("height",addCard.getLayoutParams().height)
+                        .put("corners",projectedCorners(addCard,addCard.getLayoutParams().width,addCard.getLayoutParams().height));
+            }
+        }catch(Exception ignored){}
         getSharedPreferences("workspace",MODE_PRIVATE).edit().putString("rail_add",card.toString()).apply();
     }
     private void queueWorkspaceSave(){

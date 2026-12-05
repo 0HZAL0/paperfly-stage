@@ -127,7 +127,8 @@ final class StageLayout {
     float railHeight() { return topRail() ? topRailHeight() : Math.max(dp(100), railBottom() - railTop()); }
     float railViewport() { return topRail() ? Math.max(dp(100), railRight() - railLeft()) : railHeight(); }
     float railWidth() { return railWidthFor(width, height, density, style); }
-    int railEntries() { return Math.max(1, windowCount); } // N - 1 side cards and one Add card.
+    // The horizontal phone rail still ends with an Add tile.
+    int railEntries() { return topRail() ? Math.max(1, windowCount) : Math.max(0, windowCount - 1); }
     float railGap() { return dp(12); }
     float railBadgeSize() { return topRail() ? topRailHeight() : railCardHeight(); }
     float railItem() { return (topRail() ? topRailCardWidth() : railCardHeight()) + railGap(); }
@@ -180,7 +181,7 @@ final class StageLayout {
         float available=baseRailWidthFor(width,height,density,style)-gap();
         float referenceHeight=railReferenceHeight>0&&Float.isFinite(railReferenceHeight)
                 ?Math.min(railHeight(),railReferenceHeight):railHeight();
-        float slot=referenceHeight/Math.min(4,railEntries())-railGap();
+        float slot=referenceHeight/Math.max(1,Math.min(4,railEntries()))-railGap();
         float height=Math.max(1f,Math.min(available/ratio,slot));
         return style.cardMode==WorkspaceStyle.CARDS_COMPACT?Math.max(1,height*.82f):height;
     }

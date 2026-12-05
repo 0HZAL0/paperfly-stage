@@ -56,11 +56,12 @@ public class StagePerspectiveTest {
             assertArrayEquals(point(app,x,y),point(add,x*.25f,y*.25f),.001f);
     }
 
-    @Test public void visibleCardsAndScrolledAddStayInsideRailInBothModesAndOrientations() {
-        for(boolean portrait:new boolean[]{false,true})for(boolean full:new boolean[]{false,true}) {
-            StageLayout layout=new StageLayout(portrait?1904:3040,portrait?2900:1764,2.75f,full,5,WorkspaceStyle.DEFAULT);
-            for(int slot=1;slot<=5;slot++) {
-                StageLayout.Bounds b=layout.target(slot,slot==5?layout.clampOffset(Float.MAX_VALUE):0);
+    @Test public void visibleSidebarCardsStayInsideRailInBothModesAndOrientations() {
+        for(boolean portrait:new boolean[]{false,true})for(boolean full:new boolean[]{false,true})for(int count:new int[]{5,9}) {
+            StageLayout layout=new StageLayout(portrait?1904:3040,portrait?2900:1764,2.75f,full,count,WorkspaceStyle.DEFAULT);
+            float offset=count==5?0:layout.clampOffset(Float.MAX_VALUE);
+            for(int slot:count==5?new int[]{1,2,3,4}:new int[]{count-1}) {
+                StageLayout.Bounds b=layout.target(slot,offset);
                 StageLayout.CardPose p=new StageLayout.CardPose();p.set(b.left,b.top,b.width()/1920,1920,28,layout.perspectiveHorizon());
                 for(float x:new float[]{0,1920})for(float y:new float[]{0,b.height()*1920/b.width()}) {
                     float[] corner=point(p,x,y);
