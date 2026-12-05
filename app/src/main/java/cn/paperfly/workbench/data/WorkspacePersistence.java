@@ -47,6 +47,9 @@ public final class WorkspacePersistence {
             catch(IOException e){main.post(()->failed.accept(e.getMessage()));}});
     }
     public void library(Consumer<WorkspaceLibrary> done,Consumer<String> failed){submit(repository::load,done,failed);}
+    public void startEmpty(Runnable done, Consumer<String> failed) {
+        submit(() -> { repository.startEmpty(); return null; }, ignored -> done.run(), failed);
+    }
     public void setPortraitChoice(String packageName, WorkspaceLibrary.PortraitChoice choice,
                                   Consumer<WorkspaceLibrary> done, Consumer<String> failed) {
         submit(() -> repository.setPortraitChoice(packageName, choice), done, failed);

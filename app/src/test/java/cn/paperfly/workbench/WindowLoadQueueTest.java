@@ -4,6 +4,27 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class WindowLoadQueueTest {
+    @Test public void firstManualWindowCanSkipIdleDelayButCannotOverlapAnActiveLaunch(){
+        WindowLoadQueue<String> q=new WindowLoadQueue<>();
+        q.interaction(100);q.add("first");q.prioritizeManualLaunch("first",true);
+        assertEquals("first",q.next(101));
+        q.add("next");q.prioritizeManualLaunch("next",true);
+        assertNull(q.next(102));
+        q.opened("first",150,true);q.frame("first",160);
+        assertNull(q.next(339));
+        assertEquals("next",q.next(340));
+    }
+
+    @Test public void laterManualWindowSkipsTouchDelayButWaitsForPreviousAppToSettle(){
+        WindowLoadQueue<String> q=new WindowLoadQueue<>();
+        q.add("first");assertEquals("first",q.next(0));
+        q.opened("first",30,true);q.frame("first",40);
+        q.add("background");q.add("manual");q.interaction(200);
+        q.prioritizeManualLaunch("manual",false);
+        assertNull(q.next(219));
+        assertEquals("manual",q.next(220));
+    }
+
     @Test public void reusedTaskWaitsForFrameThenUsesShortSettle(){
         WindowLoadQueue<String> q=new WindowLoadQueue<>();q.add("warm");q.add("cold");q.add("next");
         q.next(0);q.opened("warm",20,true);assertNull(q.next(1000));

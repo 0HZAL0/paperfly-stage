@@ -42,9 +42,12 @@ import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /** Searchable app library and editable selection in an independently focusable dialog. */
@@ -95,6 +98,8 @@ final class AppPanel extends Dialog {
     private final SelectedAdapter selectedAdapter = new SelectedAdapter();
     private final WallpaperBackdrop backdrop = new WallpaperBackdrop();
     private final Map<String, Item> selectedByKey = new HashMap<>();
+    private final Set<String> joinedApps = new HashSet<>();
+    private final Map<String, AppCatalog.Entry> pendingApps = new LinkedHashMap<>();
     private final Runnable applyPending = this::applyDirectoryUpdates;
     private final ViewTreeObserver.OnPreDrawListener timingDraw = this::reportDraw;
     private final AppCatalog.Observer observer = new AppCatalog.Observer() {
@@ -133,7 +138,9 @@ final class AppPanel extends Dialog {
     private GridView grid;
     private ListView selectedList;
     private TextView title, subtitle, empty, hint, status;
-    private Button selectedTab, sortButton;
+    private Button selectedTab, sortButton, addButton;
+    private Consumer<List<AppCatalog.Entry>> addBatch;
+    private int addLimit;
     private PopupWindow sortPopup;
     private boolean managing, compact, pinning, bounded, folder, observed;
     private String replacement;
@@ -162,6 +169,12 @@ final class AppPanel extends Dialog {
 
     AppPanel forWorkbench(Supplier<List<String>> recentComponents) {
         return bounded().recentApps(recentComponents);
+    }
+
+    AppPanel adding(int limit, Consumer<List<AppCatalog.Entry>> addBatch) {
+        addLimit = limit;
+        this.addBatch = addBatch;
+        return this;
     }
 
     AppPanel forFolder() {
@@ -299,6 +312,18 @@ final class AppPanel extends Dialog {
         hint = text("",bounded ? 12 : 11,MUTED);
         hint.setPadding(dp(bounded ? 4 : 0),dp(bounded ? 8 : 5),0,0);
         box.addView(hint);
+        if (addBatch != null) {
+            addButton = WorkbenchUi.button(activity,"添加",true);
+            addButton.setOnClickListener(v -> {
+                if (!isShowing() || pendingApps.isEmpty()) return;
+                List<AppCatalog.Entry> apps = new ArrayList<>(pendingApps.values());
+                dismiss();
+                addBatch.accept(apps);
+            });
+            LinearLayout.LayoutParams footer = new LinearLayout.LayoutParams(-1, -2);
+            footer.topMargin = dp(8);
+            box.addView(addButton,footer);
+        }
 
         configureWindow();
         AppCatalog.Snapshot initial = catalog.current();
@@ -572,6 +597,7 @@ final class AppPanel extends Dialog {
     }
 
     @Override public void dismiss() {
+        pendingApps.clear();
         dismissSortPopup();
         if (observed) {
             catalog.removeObserver(observer);
@@ -772,7 +798,16 @@ final class AppPanel extends Dialog {
         if (selectedTab == null) return;
         selection = new ArrayList<>(host.selected());
         selectedByKey.clear();
-        for (Item item : selection) selectedByKey.putIfAbsent(item.key,item);
+        joinedApps.clear();
+        for (Item item : selection) {
+            selectedByKey.putIfAbsent(item.key,item);
+            if (addBatch != null) {
+                ComponentName component = ComponentName.unflattenFromString(item.component);
+                if (component != null) joinedApps.add(appKey(component.getPackageName(),item.userId));
+            }
+        }
+        pendingApps.keySet().removeAll(joinedApps);
+        updateAddButton();
         int count = selection.size();
         String selected = pinning ? "已固定" : choosing() ? "已选择" : "已加入";
         String summary = selected + " " + count + " 个应用";
@@ -792,6 +827,32 @@ final class AppPanel extends Dialog {
         libraryAdapter.notifyDataSetChanged();
         selectedAdapter.notifyDataSetChanged();
         updateEmpty();
+    }
+
+    private static String appKey(String packageName, int userId) {
+        return userId + ":" + packageName;
+    }
+
+    private void updateAddButton() {
+        if (addButton == null) return;
+        int count = pendingApps.size();
+        addButton.setText(count == 0 ? "添加" : "添加（" + count + "）");
+        addButton.setEnabled(count != 0);
+        addButton.setAlpha(count == 0 ? .45f : 1f);
+    }
+
+    private void togglePendingApp(AppCatalog.Entry entry) {
+        String key = appKey(entry.packageName,entry.userId);
+        if (joinedApps.contains(key)) return;
+        if (pendingApps.remove(key) == null) {
+            if (pendingApps.size() >= addLimit) {
+                Toast.makeText(activity,"当前最多可添加 " + addLimit + " 个应用",Toast.LENGTH_SHORT).show();
+                return;
+            }
+            pendingApps.put(key,entry);
+        }
+        for (int i = 0; i < grid.getChildCount(); i++) ((LibraryTile) grid.getChildAt(i)).bindSelection();
+        updateAddButton();
     }
 
     void configurationChanged() {
@@ -926,7 +987,7 @@ final class AppPanel extends Dialog {
             View child = list.getChildAt(i);
             if (child instanceof LibraryTile) {
                 LibraryTile tile = (LibraryTile) child;
-                if (key.equals(tile.key)) tile.bindIcon();
+                if (tile.entry != null && key.equals(tile.entry.key)) tile.bindIcon();
             } else if (child instanceof SelectedRow) {
                 SelectedRow row = (SelectedRow) child;
                 if (row.item != null && key.equals(row.item.key)) row.bindIcon();
@@ -981,8 +1042,7 @@ final class AppPanel extends Dialog {
         private final View badge;
         private final TextView name;
         private final FrameLayout iconBox;
-        private String component, key;
-        private int userId;
+        private AppCatalog.Entry entry;
         private boolean hasIcon;
 
         LibraryTile() {
@@ -1028,9 +1088,7 @@ final class AppPanel extends Dialog {
         }
 
         void bind(AppCatalog.Entry entry) {
-            component = entry.component;
-            key = entry.key;
-            userId = entry.userId;
+            this.entry = entry;
             name.setText(entry.name);
             int height = tileHeight();
             // GridView marks its first measurement tile for attachment in these layout params.
@@ -1043,12 +1101,27 @@ final class AppPanel extends Dialog {
                 }
                 requestLayout();
             }
-            Item selected = selectedByKey.get(key);
+            bindSelection();
+            bindIcon();
+        }
+
+        void bindSelection() {
+            if (addBatch != null) {
+                String key = appKey(entry.packageName,entry.userId);
+                boolean joined = joinedApps.contains(key);
+                boolean pending = pendingApps.containsKey(key);
+                badge.setVisibility(joined || pending ? View.VISIBLE : View.GONE);
+                badge.setAlpha(joined ? .45f : 1f);
+                setSelected(pending);
+                setEnabled(!joined);
+                setContentDescription(entry.name + (joined ? "，已加入" : pending ? "，已勾选" : "，选择应用"));
+                return;
+            }
+            Item selected = selectedByKey.get(entry.key);
             badge.setVisibility(selected == null ? View.GONE : View.VISIBLE);
             String state = selected == null ? (pinning ? "固定应用" : choosing() ? "选择应用" : "添加应用")
                     : pinning ? "已固定" : choosing() ? "已选择" : "已加入";
             setContentDescription(entry.name + "，" + state);
-            bindIcon();
         }
 
         private int tileHeight() { return dp(compact ? 70 : bounded ? 84 : 105); }
@@ -1057,18 +1130,22 @@ final class AppPanel extends Dialog {
 
         private int iconBoxSize() { return dp(bounded ? compact ? 44 : 52 : 58); }
 
-        void bindIcon() { hasIcon = renderIcon(icon,key,component,!flinging); }
+        void bindIcon() { hasIcon = renderIcon(icon,entry.key,entry.component,!flinging); }
 
         private void launchOrChoose() {
             if (!isShowing()) return;
-            Item selected = selectedByKey.get(key);
+            if (addBatch != null) {
+                togglePendingApp(entry);
+                return;
+            }
+            Item selected = selectedByKey.get(entry.key);
             if (choosing()) {
-                if (selected == null) host.add(component,userId);
+                if (selected == null) host.add(entry.component,entry.userId);
                 else host.remove(selected.id);
                 refresh();
             } else {
                 dismiss();
-                if (selected == null) host.add(component,userId);
+                if (selected == null) host.add(entry.component,entry.userId);
                 else host.select(selected.id);
             }
         }

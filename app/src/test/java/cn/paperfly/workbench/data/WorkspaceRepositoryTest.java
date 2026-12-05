@@ -58,6 +58,29 @@ public class WorkspaceRepositoryTest {
         assertEquals("preset",reopened.saved.get(0).id);
     }
 
+    @Test public void startingEmptyClearsOnlyCurrentWindowsAndCanBeRepeated() throws Exception {
+        Disk disk = new Disk();
+        WorkspaceRepository repository = new WorkspaceRepository(disk);
+        WorkspaceDefinition current = repository.load().current;
+        String window = current.cards.get(0).apps.get(0).id;
+        repository.saveCurrent(current.withOptions(current.options.pin(window, true).minimized(window, true)));
+        WorkspaceDefinition saved = repository.saveAs(current, "学习");
+        repository.setAutoImportRecentApps(true);
+
+        repository.startEmpty();
+        int writes = disk.writes;
+        repository.startEmpty();
+        assertEquals(writes, disk.writes);
+
+        WorkspaceLibrary reopened = new WorkspaceRepository(disk).load();
+        assertTrue(reopened.current.cards.isEmpty());
+        assertTrue(reopened.current.options.minimizedWindows.isEmpty());
+        assertEquals(Collections.singletonList(window), reopened.current.options.pinnedApps);
+        assertTrue(reopened.autoImportRecentApps);
+        assertEquals(saved.id, reopened.saved.get(0).id);
+        assertEquals(2, reopened.saved.get(0).cards.size());
+    }
+
     @Test public void failedWriteKeepsCommittedDataAndCanBeRetried() throws Exception {
         Disk disk=new Disk();WorkspaceRepository repo=new WorkspaceRepository(disk);WorkspaceDefinition before=repo.load().current;
         String good=disk.document;WorkspaceDraft draft=new WorkspaceDraft(before);draft.add("c/.Main");disk.fail=true;

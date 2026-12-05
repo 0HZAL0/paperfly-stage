@@ -22,6 +22,7 @@ import cn.paperfly.workbench.model.WorkspaceLibrary;
 /** A short entry screen. App selection and window management happen inside the workbench. */
 public final class MainActivity extends Activity {
     public static final String EXTRA_SHOW_HOME="show_workbench_home";
+    private static final String OPEN_EMPTY_ON_LAUNCH="open_empty_on_launch";
     private EntryRoute route;
     private WorkbenchController controller;
     private HomeScreen home;
@@ -65,7 +66,8 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);shortcutId=getIntent().getStringExtra(WorkspaceShortcuts.EXTRA_ID);
         boolean showHome=getIntent().getBooleanExtra(EXTRA_SHOW_HOME,false);
-        if(saved==null&&!showHome&&shortcutId==null&&StageActivity.resumeRetained(this)){resumingRetained=true;finish();return;}
+        if(saved==null&&!showHome&&shortcutId==null&&!openEmptyOnLaunch()
+                &&StageActivity.resumeRetained(this)){resumingRetained=true;finish();return;}
         route=new EntryRoute(saved==null?!showHome:saved.getBoolean("auto_entry"));
         rootActivation=RootActivation.get(this);
         shizukuActivation=ShizukuActivation.get(this);
@@ -118,6 +120,17 @@ public final class MainActivity extends Activity {
         route.stayHome();
         if(library.shouldAutoImportRecentApps())enterRecent(true);
         else{launching=true;updateEnter();startStage();}
+    }
+    private boolean openEmptyOnLaunch(){
+        return getPreferences(MODE_PRIVATE).getBoolean(OPEN_EMPTY_ON_LAUNCH,false);
+    }
+    private void enterEmptyWorkspace(){
+        StageActivity.closeForLaunch();
+        int request=++entryGeneration;
+        launching=true;updateEnter();
+        WorkspacePersistence.get(this).startEmpty(()->{
+            if(active&&request==entryGeneration)startStage(true);
+        },message->{if(active&&request==entryGeneration)recentFailed(message);});
     }
     private void renderEntry(){
         RootActivation.Snapshot root=rootActivation.snapshot();
@@ -176,17 +189,19 @@ public final class MainActivity extends Activity {
             if(!active||isFinishing()||isDestroyed()){launching=false;return;}startStage();
         },message->{launching=false;shortcutId=null;if(active){Toast.makeText(this,message,Toast.LENGTH_LONG).show();reloadLibrary();}});
     }
-    private void startStage(){
+    private void startStage(){startStage(false);}
+    private void startStage(boolean emptyStartup){
         if(!active||isFinishing()||isDestroyed()){launching=false;return;}
         route.stayHome();routingStage=true;renderEntry();
         if(activeDialog!=null&&activeDialog.isShowing())activeDialog.dismiss();
-        startActivity(new Intent(this,StageActivity.class));
+        startActivity(new Intent(this,StageActivity.class).putExtra(StageActivity.EXTRA_EMPTY_STARTUP,emptyStartup));
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);setIntent(intent);
         entryGeneration++;recentEntry.cancel();
         shortcutId=intent.getStringExtra(WorkspaceShortcuts.EXTRA_ID);
-        if(!intent.getBooleanExtra(EXTRA_SHOW_HOME,false)&&shortcutId==null&&StageActivity.resumeRetained(this)){resumingRetained=true;return;}
+        if(!intent.getBooleanExtra(EXTRA_SHOW_HOME,false)&&shortcutId==null&&!openEmptyOnLaunch()
+                &&StageActivity.resumeRetained(this)){resumingRetained=true;return;}
         resumingRetained=false;route.launch(intent.getBooleanExtra(EXTRA_SHOW_HOME,false));armAutoEntryFallback();
         shortcutLoaded=false;launching=false;recentLoading=false;routingStage=false;
         workspaceLoaded=false;StageActivity.closeForLaunch();renderEntry();reloadLibrary();if(controller!=null)controller.refresh();
@@ -228,7 +243,11 @@ public final class MainActivity extends Activity {
         home.state(authorized,workspaceLoaded,launching,recentLoading);
         boolean entryReady=authorized&&!rootActivation.snapshot().busy;
         if(entryReady&&workspaceLoaded&&!launching)tryShortcut();
-        if(route.take(active,entryReady,workspaceLoaded,launching,shortcutId!=null)){routingStage=true;enterWorkspace();}
+        if(route.take(active,entryReady,workspaceLoaded,launching,shortcutId!=null)){
+            routingStage=true;
+            if(openEmptyOnLaunch())enterEmptyWorkspace();
+            else enterWorkspace();
+        }
     }
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putBoolean("auto_entry",route.pending());}
     @Override public void onConfigurationChanged(Configuration config){
@@ -239,6 +258,10 @@ public final class MainActivity extends Activity {
     private void openActivation(){startActivity(new Intent(this,WirelessActivationActivity.class));}
     private void helpPanel(){
         WorkbenchDialog dialog=new WorkbenchDialog(this,"帮助与设置","开放工作台 · "+BuildConfig.VERSION_NAME,400);
+        boolean emptyStartup=openEmptyOnLaunch();
+        dialog.switchRow(WorkbenchIcon.Kind.APPS,getString(R.string.home_empty_on_launch),
+                getString(R.string.home_empty_on_launch_detail),emptyStartup,
+                ()->getPreferences(MODE_PRIVATE).edit().putBoolean(OPEN_EMPTY_ON_LAUNCH,!emptyStartup).apply());
         if(workspaceLoaded){
             boolean enabled=library.autoImportRecentApps;
             dialog.switchRow(WorkbenchIcon.Kind.APPS,getString(R.string.home_auto_import_recent),

@@ -8,12 +8,20 @@ final class WindowLoadQueue<K> {
     private final LinkedList<K> pending=new LinkedList<>();
     private K active;
     private boolean opened,frame,cancelled;
-    private long deadline,nextAt,settle=SETTLE_MS;
+    private long deadline,interactionUntil,settleUntil,settle=SETTLE_MS;
 
     void add(K key){if(key!=active&&!pending.contains(key))pending.add(key);}
     void prioritize(K key){if(pending.remove(key))pending.addFirst(key);}
+    void prioritizeManualLaunch(K key,boolean fromEmpty){
+        if(!pending.remove(key))return;
+        pending.addFirst(key);
+        if(active==null){
+            interactionUntil=0;
+            if(fromEmpty)settleUntil=0;
+        }
+    }
     K next(long now){
-        if(active!=null||pending.isEmpty()||now<nextAt)return null;
+        if(active!=null||pending.isEmpty()||now<interactionUntil||now<settleUntil)return null;
         active=pending.removeFirst();opened=frame=cancelled=false;settle=SETTLE_MS;return active;
     }
     void opened(K key,long now){
@@ -36,7 +44,7 @@ final class WindowLoadQueue<K> {
         if(active==null||!opened||now<deadline)return null;
         K expired=active;finish(now);return expired;
     }
-    void interaction(long now){nextAt=Math.max(nextAt,now+INTERACTION_MS);}
+    void interaction(long now){interactionUntil=Math.max(interactionUntil,now+INTERACTION_MS);}
     boolean busy(){return active!=null||!pending.isEmpty();}
-    private void finish(long now){active=null;nextAt=Math.max(nextAt,now+settle);}
+    private void finish(long now){active=null;settleUntil=now+settle;}
 }

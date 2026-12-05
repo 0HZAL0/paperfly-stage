@@ -5,6 +5,7 @@ import cn.paperfly.workbench.model.MenuPreferences;
 import cn.paperfly.workbench.model.WorkspaceDefinition;
 import cn.paperfly.workbench.model.WorkspaceLibrary;
 import java.io.IOException;
+import java.util.Collections;
 import java.util.List;
 
 /** Synchronous, serialized repository. The Android facade runs all calls on its storage executor. */
@@ -29,6 +30,11 @@ public final class WorkspaceRepository {
 
     public synchronized void saveCurrent(WorkspaceDefinition current) throws IOException {
         commit(load().withCurrent(current));
+    }
+
+    synchronized void startEmpty() throws IOException {
+        WorkspaceDefinition current = load().current;
+        if (!current.cards.isEmpty()) saveCurrent(current.withCards(Collections.emptyList()));
     }
     public synchronized WorkspaceLibrary setPortraitChoice(String packageName, WorkspaceLibrary.PortraitChoice choice)
             throws IOException {
