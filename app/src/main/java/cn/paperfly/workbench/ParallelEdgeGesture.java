@@ -30,6 +30,10 @@ final class ParallelEdgeGesture {
                 width, 48 * density);
     }
 
+    java.util.List<Rect> exclusionRects() {
+        return exclusion.isEmpty() ? Collections.emptyList() : Collections.singletonList(new Rect(exclusion));
+    }
+
     void updateExclusion(boolean enabled) {
         int top = Math.max(0, (scene.getHeight() - height) / 2);
         Rect next = enabled ? new Rect(0, top, Math.min(width, scene.getWidth()),

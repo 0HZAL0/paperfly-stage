@@ -15,10 +15,16 @@ final class AppLaunchEntries {
     }
 
     static boolean isPublicEntry(ActivityInfo info) {
-        // These PackageManager queries already apply the user's enabled overrides.
-        // ActivityInfo.enabled can still describe the alias's manifest default.
-        return info != null && info.packageName != null && info.name != null
-                && info.applicationInfo != null && info.applicationInfo.enabled && info.exported;
+        return info != null && isPublicEntry(info.packageName, info.name, info.applicationInfo != null, info.exported);
+    }
+
+    static boolean isPublicEntry(String packageName, String name, boolean hasApplicationInfo, boolean exported) {
+        // PackageManager queries without MATCH_DISABLED_COMPONENTS already exclude
+        // genuinely disabled packages and components. Some OEMs (e.g. ColorOS idle
+        // app freeze, ofs=2) keep frozen apps queryable and launchable while leaving
+        // ApplicationInfo.enabled=false, and dynamic icon aliases can leave
+        // ActivityInfo.enabled=false.
+        return packageName != null && name != null && hasApplicationInfo && exported;
     }
 
     static ActivityInfo find(PackageManager packages, ComponentName saved) {
@@ -26,15 +32,21 @@ final class AppLaunchEntries {
         try {
             try {
                 ActivityInfo info = packages.getActivityInfo(saved, 0);
-                return isPublicEntry(info) ? info : null;
+                if (isPublicEntry(info) && info.applicationInfo.enabled) return info;
             } catch (PackageManager.NameNotFoundException unavailable) {
-                // A package update or an icon change can retire the saved entry.
-                Intent launchers = launcherIntent().setPackage(saved.getPackageName());
-                for (ResolveInfo result : packages.queryIntentActivities(launchers, 0)) {
-                    ActivityInfo info = result.activityInfo;
-                    if (isPublicEntry(info) && saved.getPackageName().equals(info.packageName)) return info;
-                }
+                // Fall through to launcher query (handles retired icon aliases and frozen apps).
             }
+            // Confirm via default launcher query so genuinely disabled packages stay unavailable,
+            // while OEM idle-frozen (e.g. ColorOS ofs=2) and updated/aliased entries still resolve.
+            Intent launchers = launcherIntent().setPackage(saved.getPackageName());
+            ActivityInfo fallback = null;
+            for (ResolveInfo result : packages.queryIntentActivities(launchers, 0)) {
+                ActivityInfo info = result.activityInfo;
+                if (!isPublicEntry(info) || !saved.getPackageName().equals(info.packageName)) continue;
+                if (saved.equals(component(info))) return info;
+                if (fallback == null) fallback = info;
+            }
+            return fallback;
         } catch (RuntimeException unavailable) {
             // Treat a failed package lookup as temporarily unavailable, including during updates.
         }

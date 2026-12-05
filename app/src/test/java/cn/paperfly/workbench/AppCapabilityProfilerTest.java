@@ -48,6 +48,27 @@ public class AppCapabilityProfilerTest {
         assertEquals(AppCapabilityProfiler.Tier.STRICT_PORTRAIT,
                 AppCapabilityProfiler.classify("Xiaomi", "piano", 36, strictPortrait));
 
+        // Non-portrait apps with resizeableActivity="false" (e.g. OPPO App Market, NetEase Cloud
+        // Music, system clocks) or non-portrait games (e.g. Moonlight streaming) must NEVER be
+        // classified as portrait-only.
+        AppCapabilitySignals oppoMarket = new AppCapabilitySignals(
+                "com.heytap.market", "com.heytap.market/.activity.MainActivity",
+                false, false, false, false, false, 36, 0f);
+        assertEquals(AppCapabilityProfiler.Tier.UNIVERSAL_ADAPTIVE,
+                AppCapabilityProfiler.classify("OPPO", "OPD2515", 37, oppoMarket));
+
+        AppCapabilitySignals nonPortraitGame = new AppCapabilitySignals(
+                "com.limelight", "com.limelight/.PcView",
+                false, false, true, false, true, 34, 0f);
+        assertEquals(AppCapabilityProfiler.Tier.UNIVERSAL_ADAPTIVE,
+                AppCapabilityProfiler.classify("OPPO", "OPD2515", 37, nonPortraitGame));
+
+        AppCapabilitySignals nonPortraitAspectCapped = new AppCapabilitySignals(
+                "com.example.tablet", "com.example.tablet/.MainActivity",
+                false, false, true, false, false, 34, 1.6f);
+        assertEquals(AppCapabilityProfiler.Tier.UNIVERSAL_ADAPTIVE,
+                AppCapabilityProfiler.classify("OPPO", "OPD2515", 37, nonPortraitAspectCapped));
+
         AppCapabilitySignals landscapeGame = new AppCapabilitySignals(
                 "com.miHoYo.Yuanshen", "com.miHoYo.Yuanshen/.MainActivity",
                 false, true, false, false, true, 34, 0f);

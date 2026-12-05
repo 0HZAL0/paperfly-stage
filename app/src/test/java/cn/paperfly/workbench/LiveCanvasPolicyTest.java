@@ -40,6 +40,7 @@ public class LiveCanvasPolicyTest {
         assertFalse(LiveCanvasPolicy.needsTaskRevealTransition("Xiaomi", "dali", 36));
         assertFalse(LiveCanvasPolicy.needsTaskRevealTransition("Honor", "piano", 37));
         assertFalse(LiveCanvasPolicy.needsTaskRevealTransition("Lenovo", "TB323FU", 37));
+        assertEquals("TRANSIT_CHANGE", LiveCanvasPolicy.taskRevealTransitionField());
     }
 
     @Test public void bothBilibiliVariantsUseTheOptionalPerDisplaySizeOverride(){

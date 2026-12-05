@@ -120,4 +120,15 @@ public class StagePresentationTest {
         assertEquals(10, StagePresentation.cardCornerRadiusDp(true, false, false, false));
         assertEquals(4, StagePresentation.cardCornerRadiusDp(true, false, false, true));
     }
+
+    @Test public void ordinaryModeDefersPrimaryCanvasOnlyWhenPromotedCardIsStale() {
+        StagePresentation presentation = new StagePresentation();
+        presentation.deferPrimaryCanvas(false, false);
+        assertFalse(presentation.takePrimaryCanvasRequest());
+        presentation.deferPrimaryCanvas(true, true);
+        assertFalse(presentation.takePrimaryCanvasRequest());
+        presentation.deferPrimaryCanvas(false, true);
+        assertTrue(presentation.takePrimaryCanvasRequest());
+        assertFalse(presentation.takePrimaryCanvasRequest());
+    }
 }

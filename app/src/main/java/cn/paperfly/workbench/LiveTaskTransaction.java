@@ -53,9 +53,9 @@ final class LiveTaskTransaction {
         if (withTransition) {
             try {
                 Class<?> windowManager = Class.forName("android.view.WindowManager");
-                int toFront = windowManager.getField("TRANSIT_TO_FRONT").getInt(null);
+                int transitionType = windowManager.getField(LiveCanvasPolicy.taskRevealTransitionField()).getInt(null);
                 organizer.getClass().getMethod("startNewTransition", int.class, transactionType)
-                        .invoke(organizer, toFront, transaction);
+                        .invoke(organizer, transitionType, transaction);
                 return;
             } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
                 // A vendor rejection must never leave the task forced hidden.

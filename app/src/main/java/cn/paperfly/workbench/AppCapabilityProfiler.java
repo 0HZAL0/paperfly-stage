@@ -4,8 +4,10 @@ import cn.paperfly.workbench.model.AppDisplayProfile;
 
 /**
  * Classifies applications into responsive tiers and determines per-display orientation
- * restriction overrides under Option A (safe borderless portrait window by default for
- * locked-portrait phone apps, with one-tap full-pane reflow).
+ * restriction overrides. Only activities that explicitly declare a fixed portrait orientation
+ * can be classified as portrait-locked; non-portrait apps (even if non-resizeable or games)
+ * remain {@link Tier#UNIVERSAL_ADAPTIVE} so large-screen apps are never forced into small
+ * phone windows.
  */
 final class AppCapabilityProfiler {
     enum Tier {
@@ -30,12 +32,10 @@ final class AppCapabilityProfiler {
                 || signals.hasLargeScreenDeclaration()) {
             return Tier.UNIVERSAL_ADAPTIVE;
         }
-        if (!signals.fixedPortrait() && signals.resizeableActivity() && !signals.isGame()
-                && !signals.hasRestrictiveAspectRatio()) {
+        if (!signals.fixedPortrait()) {
             return Tier.UNIVERSAL_ADAPTIVE;
         }
-        if (signals.fixedPortrait() && signals.resizeableActivity() && !signals.isGame()
-                && !signals.hasRestrictiveAspectRatio()) {
+        if (signals.resizeableActivity() && !signals.isGame() && !signals.hasRestrictiveAspectRatio()) {
             return Tier.LOCKED_RESIZABLE;
         }
         return Tier.STRICT_PORTRAIT;

@@ -90,7 +90,10 @@ final class StagePresentation {
         return primaryCard ? 18 : 14;
     }
     void deferPrimaryCanvas(boolean wasPrimary) {
-        if(workspaceFullscreen&&!wasPrimary)primaryCanvasRequested=true;
+        deferPrimaryCanvas(wasPrimary, false);
+    }
+    void deferPrimaryCanvas(boolean wasPrimary, boolean hasStaleCanvas) {
+        if((workspaceFullscreen||hasStaleCanvas)&&!wasPrimary)primaryCanvasRequested=true;
     }
     boolean takePrimaryCanvasRequest() {
         boolean requested=primaryCanvasRequested;

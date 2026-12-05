@@ -13,26 +13,48 @@ public class ViewportPlannerTest {
             "cn.wps.moffice_eng", "cn.wps.moffice_eng/.documentmanager.PreStartActivity2",
             false, false, true, true, false, 34, 0f);
 
-    @Test public void lockedPortraitPhoneAppDefaultsToClean9By16WindowInLandscapeAndExpandsOnFill() {
+    @Test public void launcherPortraitAppsStayFullPaneUntilRuntimeLetterboxAndRespectExplicitModes() {
+        // Under AUTO without runtime letterbox observation, apps with a portrait launcher/splash
+        // activity still open in full pane so tablet/landscape main activities and sw600dp checks work.
         ViewportPlanner.Plan autoPlan = ViewportPlanner.plan(
-                2632, 1786, 2632, 1786, 3200, 2136, 320, true, false,
-                "Xiaomi", "piano", 36, LOCKED_PHONE_APP, AppDisplayProfile.DEFAULT, null);
-        assertEquals(ViewportPlanner.Shape.PORTRAIT_9_16, autoPlan.shape());
-        assertTrue(autoPlan.canvas().portraitCompatibility);
-        assertEquals(1786, autoPlan.canvas().height);
-        assertEquals(1004, autoPlan.canvas().width);
+                1914, 1352, 1914, 1352, 2520, 1680, 420, true, false,
+                "OPPO", "OPD2515", 37, LOCKED_PHONE_APP, AppDisplayProfile.DEFAULT, null);
+        assertEquals(ViewportPlanner.Shape.FULL_PANE, autoPlan.shape());
+        assertFalse(autoPlan.canvas().portraitCompatibility);
+        assertEquals(1914, autoPlan.canvas().width);
+        assertEquals(1352, autoPlan.canvas().height);
         assertFalse(autoPlan.ignoreSizeRestrictions());
-        assertTrue(autoPlan.canvas().width * 160 / autoPlan.canvas().density >= 375);
-        assertTrue(autoPlan.canvas().height * 160 / autoPlan.canvas().density >= 560);
+        int smallestDp = Math.min(autoPlan.canvas().width, autoPlan.canvas().height) * 160 / autoPlan.canvas().density;
+        assertTrue("Expected tablet sw>=600dp rescue even for portrait-launcher apps, got " + smallestDp,
+                smallestDp >= 600);
 
-        StageLayout.Bounds outer = new StageLayout.Bounds(520, 48, 3152, 1834);
-        StageLayout.Bounds fitted = StageLayout.fitPortraitCanvas(
-                outer, autoPlan.canvas().width, autoPlan.canvas().height, true);
-        assertTrue(ViewportPlanner.shouldPromptExpandToFill(
-                autoPlan.tier(), autoPlan.shape(), false, outer, fitted));
-        assertFalse(ViewportPlanner.shouldPromptExpandToFill(
-                autoPlan.tier(), autoPlan.shape(), true, outer, fitted));
+        // Non-portrait non-resizeable OEM tablet app (e.g. OPPO App Market) opens full pane.
+        AppCapabilitySignals oppoMarket = new AppCapabilitySignals(
+                "com.heytap.market", "com.heytap.market/.activity.MainActivity",
+                false, false, false, false, false, 36, 0f);
+        ViewportPlanner.Plan marketPlan = ViewportPlanner.plan(
+                1914, 1352, 1914, 1352, 2520, 1680, 420, true, false,
+                "OPPO", "OPD2515", 37, oppoMarket, AppDisplayProfile.DEFAULT, null);
+        assertEquals(AppCapabilityProfiler.Tier.UNIVERSAL_ADAPTIVE, marketPlan.tier());
+        assertEquals(ViewportPlanner.Shape.FULL_PANE, marketPlan.shape());
+        assertFalse(marketPlan.canvas().portraitCompatibility);
+        assertEquals(1914, marketPlan.canvas().width);
+        assertEquals(1352, marketPlan.canvas().height);
 
+        // Explicit user PORTRAIT choice in Dock produces clean 9:16 portrait window.
+        ViewportPlanner.Plan portraitPlan = ViewportPlanner.plan(
+                2632, 1786, 2632, 1786, 3200, 2136, 320, true, false,
+                "Xiaomi", "piano", 36, LOCKED_PHONE_APP,
+                new AppDisplayProfile(AppDisplayProfile.Mode.PORTRAIT, AppDisplayProfile.Scale.STANDARD), null);
+        assertEquals(ViewportPlanner.Shape.PORTRAIT_9_16, portraitPlan.shape());
+        assertTrue(portraitPlan.canvas().portraitCompatibility);
+        assertEquals(1786, portraitPlan.canvas().height);
+        assertEquals(1004, portraitPlan.canvas().width);
+        assertFalse(portraitPlan.ignoreSizeRestrictions());
+        assertTrue(portraitPlan.canvas().width * 160 / portraitPlan.canvas().density >= 375);
+        assertTrue(portraitPlan.canvas().height * 160 / portraitPlan.canvas().density >= 560);
+
+        // Explicit user FILL choice unlocks orientation restrictions on API 36+.
         ViewportPlanner.Plan fillPlan = ViewportPlanner.plan(
                 2632, 1786, 2632, 1786, 3200, 2136, 320, true, false,
                 "Xiaomi", "piano", 36, LOCKED_PHONE_APP,
@@ -44,20 +66,54 @@ public class ViewportPlannerTest {
         assertTrue(fillPlan.ignoreSizeRestrictions());
     }
 
-    @Test public void shortLandscapePaneSwitchesToModerate3By4AndHalfSplitFillsNaturally() {
-        // Short landscape pane (height = 760px @ 320dpi -> 380dp < 420dp): 3:4 avoids narrow strip.
+    @Test public void runtimeLetterboxUsesModerate3By4OnTabletsAndShortPanesAnd9By16OnTallPhones() {
+        PortraitCompatibility.Window tabletLetterbox = new PortraitCompatibility.Window();
+        tabletLetterbox.observe(new PortraitCompatibility.ActivityLayout(
+                "com.eg.android.AlipayGphone/.AlipayLogin", true, true, 577, 0, 1337, 1352), 1914, 1352);
+
+        // Physical tablet (2520 x 1680 @ 420dpi -> sw=640dp): uses 3:4 moderate portrait so OEM
+        // tablet split IMEs stay properly proportioned without vertical stretching.
+        ViewportPlanner.Plan tabletPlan = ViewportPlanner.plan(
+                1914, 1352, 1914, 1352, 2520, 1680, 420, true, false,
+                "OPPO", "OPD2515", 37, LOCKED_PHONE_APP, AppDisplayProfile.DEFAULT, tabletLetterbox);
+        assertEquals(ViewportPlanner.Shape.MODERATE_3_4, tabletPlan.shape());
+        assertTrue(tabletPlan.canvas().portraitCompatibility);
+        assertEquals(1014, tabletPlan.canvas().width);
+        assertEquals(1352, tabletPlan.canvas().height);
+
+        StageLayout.Bounds outer = new StageLayout.Bounds(520, 48, 2434, 1400);
+        StageLayout.Bounds fitted = StageLayout.fitPortraitCanvas(
+                outer, tabletPlan.canvas().width, tabletPlan.canvas().height, true);
+        assertTrue(ViewportPlanner.shouldPromptExpandToFill(
+                tabletPlan.tier(), tabletPlan.shape(), false, outer, fitted));
+        assertFalse(ViewportPlanner.shouldPromptExpandToFill(
+                tabletPlan.tier(), tabletPlan.shape(), true, outer, fitted));
+
+        // Short landscape phone pane (height = 760px @ 320dpi -> 380dp < 420dp): 3:4 avoids narrow strip.
+        PortraitCompatibility.Window phoneShortLetterbox = new PortraitCompatibility.Window();
+        phoneShortLetterbox.observe(new PortraitCompatibility.ActivityLayout(
+                "com.eg.android.AlipayGphone/.AlipayLogin", true, true, 886, 0, 1314, 760), 2200, 760);
         ViewportPlanner.Plan shortPlan = ViewportPlanner.plan(
-                2200, 760, 2200, 760, 2800, 1200, 320, true, false,
-                "Xiaomi", "piano", 36, LOCKED_PHONE_APP, AppDisplayProfile.DEFAULT, null);
+                2200, 760, 2200, 760, 2400, 1080, 320, true, false,
+                "Xiaomi", "dali", 36, LOCKED_PHONE_APP, AppDisplayProfile.DEFAULT, phoneShortLetterbox);
         assertEquals(ViewportPlanner.Shape.MODERATE_3_4, shortPlan.shape());
         assertTrue(shortPlan.canvas().portraitCompatibility);
         assertEquals(570, shortPlan.canvas().width);
         assertEquals(760, shortPlan.canvas().height);
 
+        // Tall landscape non-tablet pane (device sw=500dp < 600dp, pane height=480dp >= 420dp): 9:16.
+        PortraitCompatibility.Window tallPhoneLetterbox = new PortraitCompatibility.Window();
+        tallPhoneLetterbox.observe(new PortraitCompatibility.ActivityLayout(
+                "com.eg.android.AlipayGphone/.AlipayLogin", true, true, 700, 0, 1300, 1200), 2000, 1200);
+        ViewportPlanner.Plan tallPhonePlan = ViewportPlanner.plan(
+                2000, 1200, 2000, 1200, 2400, 1250, 400, true, false,
+                "Xiaomi", "dali", 36, LOCKED_PHONE_APP, AppDisplayProfile.DEFAULT, tallPhoneLetterbox);
+        assertEquals(ViewportPlanner.Shape.PORTRAIT_9_16, tallPhonePlan.shape());
+
         // 50/50 split on landscape tablet (1310 x 1786 -> width <= height): fills 100% of split pane!
         ViewportPlanner.Plan splitPlan = ViewportPlanner.plan(
                 1310, 1786, 2632, 1786, 3200, 2136, 320, true, false,
-                "Xiaomi", "piano", 36, LOCKED_PHONE_APP, AppDisplayProfile.DEFAULT, null);
+                "Xiaomi", "piano", 36, LOCKED_PHONE_APP, AppDisplayProfile.DEFAULT, tabletLetterbox);
         assertEquals(ViewportPlanner.Shape.FULL_PANE, splitPlan.shape());
         assertFalse(splitPlan.canvas().portraitCompatibility);
         assertEquals(1310, splitPlan.canvas().width);
@@ -106,15 +162,15 @@ public class ViewportPlannerTest {
         assertTrue(compact.canvas().density < standard.canvas().density);
         assertTrue(standard.canvas().density < large.canvas().density);
 
-        // Adaptive manifest app opens a sub-activity that letterboxes at runtime on API 35.
+        // Adaptive manifest app opens a sub-activity that letterboxes at runtime on API 35 tablet.
         AppCapabilitySignals unmarkedApp = AppCapabilitySignals.unknown("org.example.mixed", "org.example.mixed/.Main");
         PortraitCompatibility.Window observed = new PortraitCompatibility.Window();
         observed.observe(new PortraitCompatibility.ActivityLayout(
                 "org.example.mixed/.ScanQr", true, true, 816, 0, 1816, 1786), 2632, 1786);
         ViewportPlanner.Plan adapted = ViewportPlanner.plan(
                 2632, 1786, 2632, 1786, 3200, 2136, 320, true, false,
-                "Xiaomi", "dali", 35, unmarkedApp, AppDisplayProfile.DEFAULT, observed);
-        assertEquals(ViewportPlanner.Shape.PORTRAIT_9_16, adapted.shape());
+                "Xiaomi", "piano", 35, unmarkedApp, AppDisplayProfile.DEFAULT, observed);
+        assertEquals(ViewportPlanner.Shape.MODERATE_3_4, adapted.shape());
 
         // Subsequent observation inside the portrait canvas reports letterboxed=false; must NOT oscillate!
         observed.observe(new PortraitCompatibility.ActivityLayout(
@@ -122,8 +178,8 @@ public class ViewportPlannerTest {
                 adapted.canvas().width, adapted.canvas().height);
         ViewportPlanner.Plan stillAdapted = ViewportPlanner.plan(
                 2632, 1786, 2632, 1786, 3200, 2136, 320, true, false,
-                "Xiaomi", "dali", 35, unmarkedApp, AppDisplayProfile.DEFAULT, observed);
-        assertEquals(ViewportPlanner.Shape.PORTRAIT_9_16, stillAdapted.shape());
+                "Xiaomi", "piano", 35, unmarkedApp, AppDisplayProfile.DEFAULT, observed);
+        assertEquals(ViewportPlanner.Shape.MODERATE_3_4, stillAdapted.shape());
 
         // Navigating back to an unrestricted activity clears portrait memory and restores FULL_PANE.
         observed.observe(new PortraitCompatibility.ActivityLayout(
@@ -131,8 +187,18 @@ public class ViewportPlannerTest {
                 adapted.canvas().width, adapted.canvas().height);
         ViewportPlanner.Plan restored = ViewportPlanner.plan(
                 2632, 1786, 2632, 1786, 3200, 2136, 320, true, false,
-                "Xiaomi", "dali", 35, unmarkedApp, AppDisplayProfile.DEFAULT, observed);
+                "Xiaomi", "piano", 35, unmarkedApp, AppDisplayProfile.DEFAULT, observed);
         assertEquals(ViewportPlanner.Shape.FULL_PANE, restored.shape());
+
+        // Non-portrait game stays FULL_PANE without tablet sw600dp DPI rescue distortion.
+        AppCapabilitySignals nonPortraitGame = new AppCapabilitySignals(
+                "com.limelight", "com.limelight/.PcView",
+                false, false, true, false, true, 34, 0f);
+        ViewportPlanner.Plan gamePlan = ViewportPlanner.plan(
+                1914, 1352, 1914, 1352, 2520, 1680, 420, true, false,
+                "OPPO", "OPD2515", 37, nonPortraitGame, AppDisplayProfile.DEFAULT, null);
+        assertEquals(ViewportPlanner.Shape.FULL_PANE, gamePlan.shape());
+        assertEquals(420, gamePlan.canvas().density);
     }
 
     @Test public void honorWeChatKeepsSpecialNativeCanvasRegardlessOfProfile() {

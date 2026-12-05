@@ -56,17 +56,12 @@ final class AppCatalog {
             nameKey = romanized.toUpperCase(Locale.ROOT).trim();
             section = !nameKey.isEmpty() && nameKey.charAt(0) >= 'A' && nameKey.charAt(0) <= 'Z'
                     ? nameKey.substring(0, 1) : "#";
-            StringBuilder initials = new StringBuilder();
-            for (String word : nameKey.split("\\s+")) {
-                if (!word.isEmpty()) initials.append(word.charAt(0));
-            }
-            searchKey = (name + " " + packageName + " " + nameKey + " "
-                    + nameKey.replace(" ", "") + " " + initials).toLowerCase(Locale.ROOT);
+            searchKey = AppSearchIndex.buildSearchKey(name, packageName, nameKey);
         }
     }
 
     static boolean appendDistinct(List<Entry> entries, Set<String> seen, Entry entry) {
-        if (!seen.add(entry.userId + ":" + entry.packageName)) return false;
+        if (!seen.add(entry.userId + ":" + entry.packageName + "\0" + entry.name)) return false;
         entries.add(entry);
         return true;
     }
@@ -210,7 +205,8 @@ final class AppCatalog {
             if (latin == null) latin = Transliterator.getInstance("Han-Latin; Latin-ASCII");
             for (Entry entry : entries) {
                 if (version != generation) return;
-                indexed.add(new Entry(entry.name, entry.component, entry.packageName, latin.transliterate(entry.name), entry.userId));
+                indexed.add(new Entry(entry.name, entry.component, entry.packageName,
+                        latin.transliterate(AppSearchIndex.prepareForTransliteration(entry.name)), entry.userId));
             }
         } catch (RuntimeException error) {
             Log.w("AppCatalog", "Pinyin index unavailable", error);
@@ -262,11 +258,30 @@ final class AppCatalog {
         if (pendingIcons.putIfAbsent(key, version) == null) iconWorker.execute(() -> {
             if (version != iconGeneration) return;
             Drawable drawable = null;
-            try {
-                ComponentName name = ComponentName.unflattenFromString(component);
-                if (name != null) drawable = packages.getActivityIcon(name);
-            } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
-                // A package can disappear while a cached entry is still onscreen.
+            ComponentName name = ComponentName.unflattenFromString(component);
+            if (name != null) {
+                try {
+                    drawable = packages.getActivityIcon(name);
+                } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+                    // Frozen entries or retired icon aliases may require launcher lookup.
+                }
+                if (drawable == null) {
+                    ActivityInfo resolved = AppLaunchEntries.find(packages, name);
+                    if (resolved != null) {
+                        try {
+                            drawable = resolved.loadIcon(packages);
+                        } catch (RuntimeException ignored) {
+                            // Fall through to application icon.
+                        }
+                    }
+                }
+                if (drawable == null) {
+                    try {
+                        drawable = packages.getApplicationIcon(name.getPackageName());
+                    } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+                        // A package can disappear while a cached entry is still onscreen.
+                    }
+                }
             }
             Icon icon = new Icon(drawable);
             main.post(() -> {
